@@ -1,23 +1,420 @@
-#include <nds.h>
 #include <stdio.h>
+#include <stdlib.h>
 
-#include "config.h"
+#include <nds.h>
 
-int main(void)
+#include "gfx.h"
+#include "i18n.h"
+#include "storage.h"
+
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR } Action;
+
+typedef struct {
+    int x, y, width, height;
+    const char *label;
+    u16 color;
+    Action action;
+} Button;
+
+#define ROW_HEIGHT 36
+#define ROWS 4
+#define LIST_TOP 28
+
+static View view;
+static int tab, selected, scroll, focus, messageFrames;
+static int visible[MAX_GAMES];
+static int visibleCount;
+static StringId message;
+static bool sdReady;
+static uint64_t freeBytes;
+
+static void notify(StringId id)
 {
-    consoleDemoInit();
+    message = id;
+    messageFrames = 180;
+}
 
-    printf("DSshop %s\n\n", STORE_VERSION);
-    printf("TWL mode: %s\n\n", isDSiMode() ? "YES" : "NO");
-    printf("%s\n\n", STORE_BASE_URL);
-    printf("START: exit\n");
+static Game *current(void)
+{
+    return selected < visibleCount ? &games[visible[selected]] : NULL;
+}
+
+static void filter(void)
+{
+    visibleCount = 0;
+    for (int i = 0; i < gameCount; i++)
+        if (tab == 0 || (tab == 1 && games[i].state != GAME_NOT_INSTALLED) || (tab == 2 && games[i].state == GAME_UPDATE))
+            visible[visibleCount++] = i;
+    if (selected >= visibleCount)
+        selected = visibleCount ? visibleCount - 1 : 0;
+    if (scroll > visibleCount - ROWS)
+        scroll = visibleCount > ROWS ? visibleCount - ROWS : 0;
+}
+
+static void reload(void)
+{
+    if (!sdReady)
+    {
+        notify(STR_NO_SD);
+        return;
+    }
+    notify(storageLoadCatalog() ? STR_RELOADED : STR_NO_CATALOG);
+    freeBytes = storageFreeBytes();
+    filter();
+}
+
+static void formatSize(char *out, size_t length, uint64_t bytes)
+{
+    if (bytes >= 1ULL << 30)
+        snprintf(out, length, "%lu.%lu GB", (unsigned long)(bytes >> 30), (unsigned long)((bytes >> 20 & 1023) * 10 >> 10));
+    else if (bytes >= 1 << 20)
+        snprintf(out, length, "%lu.%lu MB", (unsigned long)(bytes >> 20), (unsigned long)((bytes >> 10 & 1023) * 10 >> 10));
+    else
+        snprintf(out, length, "%lu KB", (unsigned long)((bytes + 1023) >> 10));
+}
+
+static StringId stateName(const Game *game)
+{
+    return game->state == GAME_UPDATE ? STR_UPDATE : game->state == GAME_INSTALLED ? STR_INSTALLED : STR_NOT_INSTALLED;
+}
+
+static u16 stateColor(const Game *game)
+{
+    return game->state == GAME_UPDATE ? AMBER : game->state == GAME_INSTALLED ? GREEN : GRAY;
+}
+
+static void badge(int x, int y, const Game *game)
+{
+    const char *label = tr(stateName(game));
+    gfxCard(x, y, gfxTextWidth(label) + 8, 14, stateColor(game));
+    gfxText(x + 4, y + 2, label, WHITE, 100);
+}
+
+static void image(int x, int y, int width, int height, const char *kind, const char *id)
+{
+    static u16 pixels[128 * 96];
+    if (storageLoadImage(kind, id, pixels, width * height))
+    {
+        gfxImage(x, y, width, height, pixels);
+        return;
+    }
+    gfxRect(x, y, width, height, SHADOW);
+    gfxText(x + width / 2 - 3, y + height / 2 - 5, "?", WHITE, 6);
+}
+
+static void drawTop(void)
+{
+    char text[64], size[24];
+    Game *game = current();
+    int updates = 0;
+    for (int i = 0; i < gameCount; i++)
+        updates += games[i].state == GAME_UPDATE;
+    gfxTarget(SCREEN_TOP);
+    gfxRect(0, 0, 256, 192, SKY);
+    gfxRect(0, 0, 256, 20, CYAN);
+    gfxText(6, 5, "DSshop", WHITE, 60);
+    for (int i = 0; i < 3; i++)
+        gfxRect(58 + i * 5, 12 - i * 3, 3, 3 + i * 3, SHADOW);
+    snprintf(text, sizeof(text), "Updates: %d", updates);
+    gfxText(84, 5, text, WHITE, 90);
+    formatSize(size, sizeof(size), freeBytes);
+    gfxText(250 - gfxTextWidth(size), 5, size, WHITE, 80);
+    if (!game)
+        return;
+    gfxCard(6, 26, 244, 160, WHITE);
+    image(12, 32, 128, 96, "covers", game->id);
+    int line = gfxWrap(146, 32, game->name, INK, 100, 3);
+    gfxText(146, 36 + line * 11, game->author, GRAY, 100);
+    if (game->state == GAME_UPDATE)
+        snprintf(text, sizeof(text), "v%s -> v%s", game->localVersion, game->version);
+    else
+        snprintf(text, sizeof(text), "v%s", game->version);
+    gfxText(146, 47 + line * 11, text, BLUE, 100);
+    formatSize(size, sizeof(size), game->size);
+    gfxText(146, 58 + line * 11, size, INK, 100);
+    badge(146, 112, game);
+    gfxWrap(12, 134, game->description, INK, 232, 4);
+}
+
+static int buttons(Button *out)
+{
+    Game *game = current();
+    int count = 0;
+    if (view == VIEW_LIST)
+    {
+        out[count++] = (Button){ 2, 3, 62, 20, tr(STR_TAB_ALL), tab == 0 ? BLUE : CYAN, ACT_TAB_ALL };
+        out[count++] = (Button){ 67, 3, 74, 20, tr(STR_TAB_INSTALLED), tab == 1 ? BLUE : CYAN, ACT_TAB_INSTALLED };
+        out[count++] = (Button){ 144, 3, 56, 20, tr(STR_TAB_UPDATES), tab == 2 ? BLUE : CYAN, ACT_TAB_UPDATES };
+        out[count++] = (Button){ 205, 3, 22, 20, "Y", GRAY, ACT_RELOAD };
+        out[count++] = (Button){ 231, 3, 22, 20, "*", GRAY, ACT_SETTINGS };
+    }
+    else if (view == VIEW_DETAIL && game)
+    {
+        if (game->state != GAME_INSTALLED)
+            out[count++] = (Button){ 28, 60, 200, 32, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY };
+        if (game->state != GAME_NOT_INSTALLED)
+            out[count++] = (Button){ 28, 102, 200, 32, tr(STR_DELETE), CORAL, ACT_DELETE };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_CONFIRM)
+    {
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_CANCEL), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_DELETE), CORAL, ACT_CONFIRM };
+    }
+    else if (view == VIEW_SETTINGS)
+    {
+        static char language[32];
+        const char *names[LANG_COUNT] = { "Auto", "Español", "English" };
+        snprintf(language, sizeof(language), "%s: %s", tr(STR_LANGUAGE), names[settings.language]);
+        out[count++] = (Button){ 28, 28, 200, 30, language, BLUE, ACT_LANGUAGE };
+        out[count++] = (Button){ 28, 66, 200, 30, tr(settings.sound ? STR_SOUND_ON : STR_SOUND_OFF), BLUE, ACT_SOUND };
+        out[count++] = (Button){ 28, 104, 200, 30, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
+        out[count++] = (Button){ 28, 142, 200, 30, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    return count;
+}
+
+static void drawBottom(void)
+{
+    Button list[5];
+    int count = buttons(list);
+    Game *game = current();
+    gfxTarget(SCREEN_BOTTOM);
+    gfxRect(0, 0, 256, 192, SKY);
+    for (int i = 0; i < count; i++)
+    {
+        Button *button = &list[i];
+        if (view != VIEW_LIST && i == focus)
+            gfxRect(button->x - 3, button->y - 3, button->width + 6, button->height + 6, INK);
+        gfxCard(button->x, button->y, button->width, button->height, button->color);
+        gfxText(button->x + (button->width - gfxTextWidth(button->label)) / 2, button->y + button->height / 2 - 5, button->label, WHITE, button->width);
+    }
+    if (view == VIEW_LIST)
+    {
+        for (int row = 0; row < ROWS && scroll + row < visibleCount; row++)
+        {
+            Game *item = &games[visible[scroll + row]];
+            int y = LIST_TOP + row * ROW_HEIGHT;
+            gfxCard(4, y, 240, 32, scroll + row == selected ? COLOR(190, 232, 255) : WHITE);
+            image(6, y, 32, 32, "icons", item->id);
+            gfxText(44, y + 5, item->name, INK, 192);
+            char size[24], text[48];
+            formatSize(size, sizeof(size), item->size);
+            snprintf(text, sizeof(text), "v%s  %s", item->version, size);
+            gfxText(44, y + 18, text, GRAY, 110);
+            badge(160, y + 16, item);
+        }
+        if (!visibleCount)
+            gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
+        if (visibleCount > ROWS)
+        {
+            gfxRect(250, LIST_TOP, 4, ROWS * ROW_HEIGHT, SHADOW);
+            gfxRect(250, LIST_TOP + scroll * ROWS * ROW_HEIGHT / visibleCount, 4, ROWS * ROWS * ROW_HEIGHT / visibleCount, CYAN);
+        }
+        gfxText(6, 178, tr(STR_HINT), GRAY, 250);
+    }
+    else if (view == VIEW_DETAIL && game)
+    {
+        gfxWrap(12, 12, game->name, INK, 232, 2);
+        badge(12, 38, game);
+    }
+    else if (view == VIEW_CONFIRM && game)
+    {
+        gfxText(12, 12, tr(STR_CONFIRM), CORAL, 232);
+        gfxWrap(12, 30, game->name, INK, 232, 2);
+        gfxWrap(12, 58, tr(STR_SAVES_KEPT), INK, 232, 3);
+    }
+    else if (view == VIEW_SETTINGS)
+        gfxText(12, 8, tr(STR_SETTINGS), INK, 232);
+    if (messageFrames > 0 || !isDSiMode())
+    {
+        gfxRect(0, 176, 256, 16, INK);
+        gfxText(4, 179, tr(messageFrames > 0 ? message : STR_NOT_DSI), WHITE, 250);
+    }
+}
+
+static void changeView(View next)
+{
+    view = next;
+    focus = 0;
+}
+
+static void setTab(int next)
+{
+    tab = (next + 3) % 3;
+    selected = scroll = 0;
+    filter();
+}
+
+static void run(Action action)
+{
+    switch (action)
+    {
+        case ACT_TAB_ALL:
+        case ACT_TAB_INSTALLED:
+        case ACT_TAB_UPDATES:
+            setTab(action - ACT_TAB_ALL);
+            break;
+        case ACT_RELOAD:
+            reload();
+            break;
+        case ACT_SETTINGS:
+            changeView(VIEW_SETTINGS);
+            break;
+        case ACT_PRIMARY:
+            notify(STR_PHASE3);
+            break;
+        case ACT_DELETE:
+            changeView(VIEW_CONFIRM);
+            break;
+        case ACT_BACK:
+            changeView(view == VIEW_CONFIRM ? VIEW_DETAIL : VIEW_LIST);
+            break;
+        case ACT_CONFIRM:
+        {
+            bool ok = storageDeleteGame(current());
+            reload();
+            notify(ok ? STR_DELETED : STR_WRITE_ERROR);
+            changeView(VIEW_LIST);
+            break;
+        }
+        case ACT_LANGUAGE:
+        case ACT_SOUND:
+            if (action == ACT_LANGUAGE)
+                settings.language = (settings.language + 1) % LANG_COUNT;
+            else
+                settings.sound = !settings.sound;
+            i18nSetLanguage(settings.language);
+            if (!sdReady || !storageSaveSettings())
+                notify(STR_WRITE_ERROR);
+            break;
+        case ACT_CLEAR:
+            storageClearCache();
+            notify(STR_CACHE_CLEARED);
+            break;
+    }
+}
+
+static void moveSelection(int step)
+{
+    if (!visibleCount)
+        return;
+    selected = (selected + step + visibleCount) % visibleCount;
+    if (selected < scroll)
+        scroll = selected;
+    if (selected >= scroll + ROWS)
+        scroll = selected - ROWS + 1;
+}
+
+static void tap(int x, int y)
+{
+    Button list[5];
+    int count = buttons(list);
+    for (int i = 0; i < count; i++)
+        if (x >= list[i].x && x < list[i].x + list[i].width && y >= list[i].y && y < list[i].y + list[i].height)
+        {
+            run(list[i].action);
+            return;
+        }
+    int index = scroll + (y - LIST_TOP) / ROW_HEIGHT;
+    if (view == VIEW_LIST && x < 246 && y >= LIST_TOP && y < LIST_TOP + ROWS * ROW_HEIGHT && index < visibleCount)
+    {
+        selected = index;
+        changeView(VIEW_DETAIL);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    touchPosition touch = { 0 };
+    int startX = 0, startY = 0, startScroll = 0;
+    bool dragging = false;
+
+    gfxInit();
+    sdReady = storageInit();
+    if (sdReady)
+        storageLoadSettings();
+    i18nSetLanguage(settings.language);
+    reload();
+    keysSetRepeat(20, 5);
 
     while (1)
     {
-        swiWaitForVBlank();
+        drawTop();
+        drawBottom();
+        gfxPresent();
+        if (messageFrames > 0)
+            messageFrames--;
+
         scanKeys();
-        if (keysDown() & KEY_START)
-            break;
+        u32 down = keysDown();
+        u32 repeat = keysDownRepeat();
+
+        if (keysHeld() & KEY_TOUCH)
+        {
+            touchRead(&touch);
+            if (down & KEY_TOUCH)
+            {
+                startX = touch.px;
+                startY = touch.py;
+                startScroll = scroll;
+                dragging = false;
+            }
+            else if (view == VIEW_LIST && startY >= LIST_TOP && (abs(touch.py - startY) > 6 || dragging))
+            {
+                dragging = true;
+                int target = startX >= 244
+                    ? (touch.py - LIST_TOP) * visibleCount / (ROWS * ROW_HEIGHT) - ROWS / 2
+                    : startScroll + (startY - touch.py) / (ROW_HEIGHT / 2);
+                int limit = visibleCount > ROWS ? visibleCount - ROWS : 0;
+                scroll = target < 0 ? 0 : target > limit ? limit : target;
+                if (selected < scroll)
+                    selected = scroll;
+                if (selected >= scroll + ROWS)
+                    selected = scroll + ROWS - 1;
+            }
+            continue;
+        }
+        if (keysUp() & KEY_TOUCH)
+        {
+            if (!dragging)
+                tap(touch.px, touch.py);
+            continue;
+        }
+
+        if (view == VIEW_LIST)
+        {
+            if (down & KEY_START)
+                break;
+            if (repeat & KEY_UP)
+                moveSelection(-1);
+            if (repeat & KEY_DOWN)
+                moveSelection(1);
+            if (down & KEY_L)
+                setTab(tab - 1);
+            if (down & KEY_R)
+                setTab(tab + 1);
+            if (down & KEY_Y)
+                reload();
+            if (down & KEY_SELECT)
+                changeView(VIEW_SETTINGS);
+            if ((down & KEY_A) && current())
+                changeView(VIEW_DETAIL);
+        }
+        else
+        {
+            Button list[5];
+            int count = buttons(list);
+            if (down & KEY_UP)
+                focus = (focus + count - 1) % count;
+            if (down & KEY_DOWN)
+                focus = (focus + 1) % count;
+            if (down & KEY_B)
+                run(ACT_BACK);
+            else if (down & KEY_A)
+                run(list[focus].action);
+        }
     }
 
     return 0;

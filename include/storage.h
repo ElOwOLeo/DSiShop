@@ -1,0 +1,40 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "config.h"
+#include "i18n.h"
+
+typedef enum { GAME_NOT_INSTALLED, GAME_INSTALLED, GAME_UPDATE } GameState;
+
+typedef struct {
+    char id[48];
+    char name[64];
+    char author[48];
+    char version[16];
+    char localVersion[16];
+    char file[64];
+    char description[256];
+    int versionCode;
+    int localVersionCode;
+    uint32_t size;
+    GameState state;
+} Game;
+
+typedef struct {
+    Language language;
+    bool sound;
+} Settings;
+
+extern Game games[MAX_GAMES];
+extern int gameCount;
+extern Settings settings;
+
+bool storageInit(void);
+bool storageLoadCatalog(void);
+void storageLoadSettings(void);
+bool storageSaveSettings(void);
+bool storageDeleteGame(const Game *game);
+void storageClearCache(void);
+bool storageLoadImage(const char *kind, const char *id, uint16_t *pixels, int count);
+uint64_t storageFreeBytes(void);
