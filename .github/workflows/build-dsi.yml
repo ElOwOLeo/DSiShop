@@ -1,0 +1,26 @@
+name: Build DSi
+
+on:
+  push:
+    paths:
+      - "source/**"
+      - "include/**"
+      - "Makefile"
+      - ".github/workflows/build-dsi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: skylyrac/blocksds:slim-v2.1.0
+    steps:
+      - uses: actions/checkout@v7
+      - run: make
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DSshop
+          path: DSshop.nds
+          if-no-files-found: error

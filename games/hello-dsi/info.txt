@@ -1,0 +1,7 @@
+id=hello-dsi
+name=Hola DSi
+author=Equipo DSshop
+version=1.0
+version_code=1
+file=hello-dsi.nds
+description=Juego de ejemplo: muestra un saludo y cuenta las veces que tocas la pantalla. ¡Sirve para probar la tienda!
