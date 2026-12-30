@@ -24,18 +24,23 @@ jobs:
           CODE
           cat > diag/build.sh <<'CODE'
           set -e
+          core=${BLOCKSDS:-/opt/wonderful/thirdparty/blocksds/core}
+          ext=$core/../external
+          wifi=$core/sys/arm7/main_core/arm7_dswifi_maxmod.elf
+          hello() {
+            rm -rf build
+            make NAME=$1 SOURCEDIRS=diag INCLUDEDIRS=diag LIBS="-lnds9 -lc" LIBDIRS=$core/libs/libnds ARM7ELF=$wifi $2
+            cp $1.nds out/
+          }
+          hello A-wifi-no-upgrade
           /opt/wonderful/bin/wf-pacman -Syu --noconfirm
           /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls
-          core=${BLOCKSDS:-/opt/wonderful/thirdparty/blocksds/core}
-          arm7=$core/sys/arm7/main_core
-          rm -rf build
-          make NAME=1-hello SOURCEDIRS=diag INCLUDEDIRS=diag LIBS="-lnds9 -lc" LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_maxmod.elf
-          rm -rf build
-          make NAME=2-hello-wifi SOURCEDIRS=diag INCLUDEDIRS=diag LIBS="-lnds9 -lc" LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
-          rm -rf build
-          make NAME=3-app ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
-          cp 1-hello.nds 2-hello-wifi.nds 3-app.nds out/
+          hello B-wifi-dsi-layout SPECS=$core/sys/crts/dsi_arm9.specs
+          make -C sdk/examples/dswifi/get_website_ssl BLOCKSDS=$core BLOCKSDSEXT=$ext
+          cp sdk/examples/dswifi/get_website_ssl/*.nds out/C-official-example.nds
           CODE
+      - name: Get official examples
+        run: git clone --depth 1 https://github.com/blocksds/sdk.git sdk
       - name: Build three variants
         run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh diag/build.sh
       - uses: actions/upload-artifact@v4
