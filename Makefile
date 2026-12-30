@@ -8,7 +8,7 @@ endif
 
 include $(DEVKITARM)/ds_rules
 
-GAME_TITLE     := DSshop
+GAME_TITLE     := GNShop
 GAME_SUBTITLE1 := Homebrew store
 GAME_ICON      := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))icon.bmp
 
@@ -19,7 +19,7 @@ GAME_ICON      := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))icon.bmp
 # INCLUDES is a list of directories containing extra header files
 # MAXMOD_SOUNDBANK contains a directory of music and sound effect files
 #---------------------------------------------------------------------------------
-TARGET	:=	DSshop
+TARGET	:=	GNShop
 BUILD		:=	build
 SOURCES	:=	source source/vendor loader/source
 DATA	:=	loader/data
@@ -33,7 +33,7 @@ ARCH	:=	-march=armv5te -mtune=arm946e-s -mthumb
 CFLAGS	:=	-g -Wall -O2 -ffunction-sections -fdata-sections\
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -DARM9
+CFLAGS	+=	$(INCLUDE) -DAPP_BUILD=$(or $(APP_BUILD),0) -DARM9
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions
 
 ASFLAGS	:=	-g $(ARCH)

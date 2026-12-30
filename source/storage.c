@@ -264,3 +264,14 @@ bool storageRecordInstall(const Game *game)
     cJSON_Delete(installed);
     return ok;
 }
+
+bool storageReadUpdate(const char *path, UpdateInfo *info)
+{
+    cJSON *json = readJson(path);
+    info->build = numberOf(json, "build");
+    info->size = numberOf(json, "size");
+    snprintf(info->url, sizeof(info->url), "%s", stringOf(json, "url"));
+    snprintf(info->sha256, sizeof(info->sha256), "%s", stringOf(json, "sha256"));
+    cJSON_Delete(json);
+    return info->build > 0 && info->size > 0 && info->url[0] && strlen(info->sha256) == 64;
+}

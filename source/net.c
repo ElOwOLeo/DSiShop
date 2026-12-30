@@ -228,9 +228,9 @@ static bool readBody(size_t length, NetSink sink, void *context)
 
 static bool sendRequest(const char *host, const char *path)
 {
-    char request[768];
+    static char request[2560];
     int length = snprintf(request, sizeof(request),
-        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: DSshop/1.0 (Nintendo DSi)\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n", path, host);
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: GNShop/1.0 (Nintendo DSi)\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n", path, host);
     if (length >= (int)sizeof(request))
         return false;
     unsigned since = frameCount;
@@ -247,7 +247,9 @@ static bool sendRequest(const char *host, const char *path)
 
 static NetError request(char *url, size_t urlSize, NetSink sink, void *context, bool *redirected)
 {
-    char host[128], line[512], location[512] = "";
+    static char line[2048], location[2048];
+    char host[128];
+    location[0] = '\0';
     if (strncmp(url, "https://", 8))
         return NET_HTTP;
     const char *slash = strchr(url + 8, '/');
@@ -325,7 +327,7 @@ static NetError request(char *url, size_t urlSize, NetSink sink, void *context, 
 
 NetError netGet(const char *url, NetSink sink, void *context, NetTick tick)
 {
-    char target[512];
+    static char target[2048];
     snprintf(target, sizeof(target), "%s", url);
     currentTick = tick;
     for (int hop = 0; hop < 5; hop++)

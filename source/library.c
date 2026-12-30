@@ -46,7 +46,7 @@ void libraryScan(void)
         if (length < 5 || length >= sizeof(library[0].file) || entry->d_name[0] == '.' || strcasecmp(entry->d_name + length - 4, ".nds"))
             continue;
         LibraryEntry *item = &library[libraryCount++];
-        snprintf(item->file, sizeof(item->file), "%s", entry->d_name);
+        snprintf(item->file, sizeof(item->file), "%.63s", entry->d_name);
         snprintf(item->title, sizeof(item->title), "%.*s", (int)length - 4, entry->d_name);
         for (int i = 0; i < gameCount; i++)
             if (!strcasecmp(games[i].file, item->file))
@@ -63,7 +63,7 @@ bool libraryLaunch(const char *path)
     struct stat info;
     if (stat(path, &info) != 0)
         return false;
-    if (strcmp(path, TWILIGHT_PATH))
+    if (!strncmp(path, ROMS_DIR "/", strlen(ROMS_DIR) + 1))
     {
         FILE *file = fopen(LAST_PATH, "w");
         if (file)

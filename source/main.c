@@ -8,9 +8,10 @@
 #include "library.h"
 #include "storage.h"
 #include "sync.h"
+#include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -30,6 +31,10 @@ static int visibleCount;
 static StringId message;
 static bool sdReady;
 static uint64_t freeBytes;
+static UpdateInfo update;
+static const char *selfPath;
+static uint32_t transferTotal;
+static char transferName[64];
 static bool downloading, cancelRequested;
 static NetError lastError;
 static unsigned startFrame, drawnFrame;
@@ -134,7 +139,7 @@ static void drawHeader(void)
     gfxTarget(SCREEN_TOP);
     gfxRect(0, 0, 256, 192, SKY);
     gfxRect(0, 0, 256, 20, CYAN);
-    gfxText(6, 5, "DSshop", WHITE, 60);
+    gfxText(6, 5, "GNShop", WHITE, 60);
 }
 
 static void drawTop(void)
@@ -161,7 +166,7 @@ static void drawTop(void)
     gfxTarget(SCREEN_TOP);
     gfxRect(0, 0, 256, 192, SKY);
     gfxRect(0, 0, 256, 20, CYAN);
-    gfxText(6, 5, "DSshop", WHITE, 60);
+    gfxText(6, 5, "GNShop", WHITE, 60);
     for (int i = 0; i < 3; i++)
         gfxRect(58 + i * 5, 12 - i * 3, 3, 3 + i * 3, netOnline() ? WHITE : GRAY);
     snprintf(text, sizeof(text), "Updates: %d", updates);
@@ -224,10 +229,16 @@ static int buttons(Button *out)
         static char language[32];
         const char *names[LANG_COUNT] = { "Auto", "Español", "English" };
         snprintf(language, sizeof(language), "%s: %s", tr(STR_LANGUAGE), names[settings.language]);
-        out[count++] = (Button){ 28, 28, 200, 30, language, BLUE, ACT_LANGUAGE };
-        out[count++] = (Button){ 28, 66, 200, 30, tr(settings.sound ? STR_SOUND_ON : STR_SOUND_OFF), BLUE, ACT_SOUND };
-        out[count++] = (Button){ 28, 104, 200, 30, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
-        out[count++] = (Button){ 28, 142, 200, 30, tr(STR_BACK), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 24, 200, 26, language, BLUE, ACT_LANGUAGE };
+        out[count++] = (Button){ 28, 56, 200, 26, tr(settings.sound ? STR_SOUND_ON : STR_SOUND_OFF), BLUE, ACT_SOUND };
+        out[count++] = (Button){ 28, 88, 200, 26, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
+        out[count++] = (Button){ 28, 120, 200, 26, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
+        out[count++] = (Button){ 28, 152, 200, 22, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_UPDATE)
+    {
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_UPDATE_NOW), BLUE, ACT_INSTALL };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_BUSY)
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_CANCEL), CORAL, ACT_BACK };
@@ -248,18 +259,17 @@ static StringId errorText(NetError error)
 
 static void drawProgress(void)
 {
-    Game *game = current();
     gfxText(12, 12, tr(downloading ? STR_DOWNLOADING : STR_SYNCING), INK, 232);
-    if (!downloading || !game || !game->size)
+    if (!downloading || !transferTotal)
         return;
-    char text[48], done[24], total[24];
-    unsigned percent = (uint64_t)transferred * 100 / game->size;
+    char text[80], done[24], total[24];
+    unsigned percent = (uint64_t)transferred * 100 / transferTotal;
     unsigned frames = frameCount - startFrame;
-    gfxWrap(12, 30, game->name, INK, 232, 2);
+    gfxWrap(12, 30, transferName, INK, 232, 2);
     gfxRect(12, 62, 232, 16, SHADOW);
     gfxRect(12, 62, percent * 232 / 100, 16, BLUE);
     formatSize(done, sizeof(done), transferred);
-    formatSize(total, sizeof(total), game->size);
+    formatSize(total, sizeof(total), transferTotal);
     snprintf(text, sizeof(text), "%u%%  %s / %s", percent, done, total);
     gfxText(12, 86, text, INK, 232);
     snprintf(text, sizeof(text), "%u KB/s", frames ? (unsigned)((uint64_t)transferred * 60 / frames / 1024) : 0);
@@ -330,6 +340,8 @@ static void drawBottom(void)
             gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
         gfxText(6, 178, tr(STR_LIBRARY_HINT), GRAY, 250);
     }
+    else if (view == VIEW_UPDATE)
+        gfxWrap(12, 24, tr(STR_UPDATE_FOUND), INK, 232, 4);
     else if (view == VIEW_BUSY)
         drawProgress();
     else if (view == VIEW_ERROR)
@@ -381,6 +393,7 @@ static void bootStep(const char *text)
 }
 
 static void setTab(int next);
+static void restoreServices(void);
 
 static void transfer(bool download)
 {
@@ -394,6 +407,8 @@ static void transfer(bool download)
     cancelRequested = false;
     startFrame = frameCount;
     transferred = 0;
+    transferTotal = download ? game->size : 0;
+    snprintf(transferName, sizeof(transferName), "%s", download ? game->name : "");
     changeView(VIEW_BUSY);
     drawTop();
     drawBottom();
@@ -418,6 +433,51 @@ static void transfer(bool download)
         notify(STR_CANCELLED);
     else
         changeView(VIEW_ERROR);
+}
+
+static void checkUpdate(bool manual)
+{
+    downloading = cancelRequested = false;
+    changeView(VIEW_BUSY);
+    NetError error = updateCheck(&update, tick);
+    changeView(VIEW_LIST);
+    if (error == NET_OK && update.build > APP_BUILD && APP_BUILD > 0)
+        changeView(VIEW_UPDATE);
+    else if (manual && error == NET_OK)
+        notify(STR_UP_TO_DATE);
+    else if (manual)
+    {
+        lastError = error;
+        notify(errorText(error));
+    }
+}
+
+static void installUpdate(void)
+{
+    const char *target = updateTarget(selfPath);
+    if (!target)
+    {
+        changeView(VIEW_LIST);
+        notify(STR_NO_TARGET);
+        return;
+    }
+    downloading = true;
+    cancelRequested = false;
+    startFrame = frameCount;
+    transferred = 0;
+    transferTotal = update.size;
+    snprintf(transferName, sizeof(transferName), "GNShop");
+    changeView(VIEW_BUSY);
+    NetError error = updateInstall(&update, target, tick);
+    changeView(VIEW_LIST);
+    if (error != NET_OK)
+    {
+        notify(errorText(error));
+        return;
+    }
+    libraryLaunch(target);
+    restoreServices();
+    notify(STR_LAUNCH_FAILED);
 }
 
 static void setTab(int next)
@@ -456,6 +516,8 @@ static void openStore(void)
     scanKeys();
     if (sdReady && !(keysHeld() & KEY_B))
         transfer(false);
+    if (view == VIEW_LIST && netOnline())
+        checkUpdate(false);
 }
 
 static void run(Action action)
@@ -485,6 +547,12 @@ static void run(Action action)
         case ACT_PLAY:
             if (current())
                 play(current()->file);
+            break;
+        case ACT_CHECK:
+            checkUpdate(true);
+            break;
+        case ACT_INSTALL:
+            installUpdate();
             break;
         case ACT_RETRY:
             transfer(downloading);
@@ -573,6 +641,7 @@ int main(int argc, char **argv)
     int startX = 0, startY = 0, startScroll = 0;
     bool dragging = false;
 
+    selfPath = argc > 0 && argv ? argv[0] : NULL;
     defaultExceptionHandler();
     gfxInit();
     bootStep("1/3 SD");
@@ -677,7 +746,7 @@ int main(int argc, char **argv)
             if (down & KEY_DOWN)
                 focus = (focus + 1) % count;
             if (view == VIEW_HOME && (down & KEY_START))
-                break;
+                launchTwilight();
             if ((down & KEY_B) && view != VIEW_HOME)
                 run(ACT_BACK);
             else if (down & KEY_A)

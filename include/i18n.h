@@ -27,6 +27,9 @@
     X(PLAY, "Jugar ahora", "Play now") X(LAST_PLAYED, "Último jugado", "Last played") \
     X(LIBRARY_HINT, "A: jugar  B: menú", "A: play  B: menu") \
     X(LAUNCH_FAILED, "No se pudo abrir el .nds", "Could not launch the .nds") \
+    X(CHECK_UPDATE, "Buscar actualización", "Check for update") X(UPDATE_FOUND, "Hay una nueva versión de GNShop.", "A new GNShop version is available.") \
+    X(UPDATE_NOW, "Actualizar y reiniciar", "Update and restart") X(UP_TO_DATE, "Ya tienes la última versión", "Already up to date") \
+    X(NO_TARGET, "Copia GNShop como sd:/boot.nds antes de actualizar.", "Copy GNShop as sd:/boot.nds before updating.") \
     X(NOT_DSI, "Aviso: no está en modo DSi", "Warning: not in DSi mode")
 
 #define STRING_ID(id, es, en) STR_##id,

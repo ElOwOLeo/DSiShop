@@ -34,7 +34,12 @@ static bool writeSink(const void *data, size_t length, void *context)
     return fwrite(data, 1, length, output->file) == length;
 }
 
-static NetError fetch(const char *relative, const char *path, uint32_t limit, uint32_t *crc, NetTick tick)
+const char *syncDigest(void)
+{
+    return digest;
+}
+
+NetError syncFetch(const char *relative, const char *path, uint32_t limit, uint32_t *crc, NetTick tick)
 {
     static char buffer[32768];
     for (uint32_t i = 0; i < 256; i++)
@@ -45,7 +50,7 @@ static NetError fetch(const char *relative, const char *path, uint32_t limit, ui
         crcTable[i] = value;
     }
     char url[384];
-    snprintf(url, sizeof(url), STORE_BASE_URL "%s", relative);
+    snprintf(url, sizeof(url), "%s%s", strncmp(relative, "https://", 8) ? STORE_BASE_URL : "", relative);
     Output output = { fopen(path, "wb"), 0xFFFFFFFF, limit };
     if (!output.file)
         return NET_WRITE;
@@ -98,7 +103,7 @@ static NetError syncImage(const char *kind, const char *id, const char *relative
     }
     if (!strcmp(known, hash) && access(path, F_OK) == 0)
         return NET_OK;
-    NetError error = fetch(relative, temporary, size, NULL, tick);
+    NetError error = syncFetch(relative, temporary, size, NULL, tick);
     if (error != NET_OK)
         return error;
     if (transferred != size || !replace(temporary, path))
@@ -120,7 +125,7 @@ NetError syncStore(NetTick tick)
     NetError error = netStart(tick);
     if (error != NET_OK)
         return error;
-    error = fetch("catalog.json", CACHE_DIR "/catalog.new", 256 * 1024, NULL, tick);
+    error = syncFetch("catalog.json", CACHE_DIR "/catalog.new", 256 * 1024, NULL, tick);
     if (error != NET_OK)
         return error;
     if (!storageCatalogValid(CACHE_DIR "/catalog.new") || !replace(CACHE_DIR "/catalog.new", CACHE_DIR "/catalog.json"))
@@ -150,7 +155,7 @@ NetError syncDownload(const Game *game, NetTick tick)
     if (error != NET_OK)
         return error;
     uint32_t crc;
-    error = fetch(game->ndsPath, part, game->size, &crc, tick);
+    error = syncFetch(game->ndsPath, part, game->size, &crc, tick);
     if (error != NET_OK)
         return error;
     char text[9];
