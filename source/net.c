@@ -30,7 +30,7 @@ static mbedtls_ssl_config config;
 static mbedtls_x509_crt authorities;
 static mbedtls_ctr_drbg_context rng;
 static mbedtls_entropy_context entropy;
-static bool wifiReady, tlsReady, connected;
+static bool wifiInitialized, tlsReady, connected;
 static int sock = -1;
 static char connectedHost[128];
 static unsigned char input[16384];
@@ -83,9 +83,9 @@ NetError netStart(NetTick tick)
 {
     currentTick = tick;
     failure = NET_OK;
-    if (!wifiReady)
-        wifiReady = Wifi_InitDefault(INIT_ONLY);
-    if (!wifiReady)
+    if (!wifiInitialized)
+        wifiInitialized = Wifi_InitDefault(INIT_ONLY);
+    if (!wifiInitialized)
         return NET_NO_WIFI;
     if (Wifi_AssocStatus() != ASSOCSTATUS_ASSOCIATED)
     {
@@ -345,7 +345,7 @@ NetError netGet(const char *url, NetSink sink, void *context, NetTick tick)
 
 bool netOnline(void)
 {
-    return wifiReady && Wifi_AssocStatus() == ASSOCSTATUS_ASSOCIATED;
+    return wifiInitialized && Wifi_AssocStatus() == ASSOCSTATUS_ASSOCIATED;
 }
 
 void netShutdown(void)

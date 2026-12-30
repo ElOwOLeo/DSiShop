@@ -21,9 +21,9 @@ GAME_ICON      := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))icon.bmp
 #---------------------------------------------------------------------------------
 TARGET	:=	DSshop
 BUILD		:=	build
-SOURCES	:=	source source/vendor
-DATA		:=	data
-INCLUDES	:=	include
+SOURCES	:=	source source/vendor loader/source
+DATA	:=	loader/data
+INCLUDES	:=	include loader/source
 
 #---------------------------------------------------------------------------------
 # options for code generation

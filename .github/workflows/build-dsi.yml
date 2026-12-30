@@ -7,6 +7,7 @@ on:
       - "Makefile"
       - "icon.bmp"
       - "tools/build_mbedtls.sh"
+      - "tools/build_loader.sh"
       - ".github/workflows/build-dsi.yml"
   workflow_dispatch:
 permissions:
@@ -20,7 +21,7 @@ jobs:
         with:
           path: mbed
           key: mbedtls-3.6.4-${{ hashFiles('tools/build_mbedtls.sh') }}
-      - run: docker run --rm -v "$PWD":/work -w /work devkitpro/devkitarm:latest bash -c 'bash tools/build_mbedtls.sh && make'
+      - run: docker run --rm -v "$PWD":/work -w /work devkitpro/devkitarm:latest bash -c 'bash tools/build_mbedtls.sh && bash tools/build_loader.sh && make'
       - uses: actions/upload-artifact@v4
         with:
           name: DSshop

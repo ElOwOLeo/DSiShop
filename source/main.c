@@ -5,11 +5,12 @@
 
 #include "gfx.h"
 #include "i18n.h"
+#include "library.h"
 #include "storage.h"
 #include "sync.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -126,8 +127,32 @@ static void image(int x, int y, int width, int height, const char *kind, const c
     gfxText(x + width / 2 - 3, y + height / 2 - 5, "?", WHITE, 6);
 }
 
+static int librarySelected, libraryScroll;
+
+static void drawHeader(void)
+{
+    gfxTarget(SCREEN_TOP);
+    gfxRect(0, 0, 256, 192, SKY);
+    gfxRect(0, 0, 256, 20, CYAN);
+    gfxText(6, 5, "DSshop", WHITE, 60);
+}
+
 static void drawTop(void)
 {
+    if (view == VIEW_HOME || view == VIEW_LIBRARY)
+    {
+        drawHeader();
+        if (view == VIEW_LIBRARY && librarySelected < libraryCount)
+        {
+            LibraryEntry *item = &library[librarySelected];
+            gfxCard(12, 50, 232, 90, WHITE);
+            gfxWrap(20, 62, item->title, INK, 216, 3);
+            gfxText(20, 104, item->file, GRAY, 216);
+            if (item->lastPlayed)
+                gfxText(20, 118, tr(STR_LAST_PLAYED), GREEN, 216);
+        }
+        return;
+    }
     char text[64], size[24];
     Game *game = current();
     int updates = 0;
@@ -174,11 +199,20 @@ static int buttons(Button *out)
     }
     else if (view == VIEW_DETAIL && game)
     {
-        if (game->state != GAME_INSTALLED)
-            out[count++] = (Button){ 28, 60, 200, 32, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY };
+        int y = 50;
         if (game->state != GAME_NOT_INSTALLED)
-            out[count++] = (Button){ 28, 102, 200, 32, tr(STR_DELETE), CORAL, ACT_DELETE };
-        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
+            out[count++] = (Button){ 28, y, 200, 26, tr(STR_PLAY), GREEN, ACT_PLAY }, y += 30;
+        if (game->state != GAME_INSTALLED)
+            out[count++] = (Button){ 28, y, 200, 26, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY }, y += 30;
+        if (game->state != GAME_NOT_INSTALLED)
+            out[count++] = (Button){ 28, y, 200, 26, tr(STR_DELETE), CORAL, ACT_DELETE }, y += 30;
+        out[count++] = (Button){ 28, y, 200, 26, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_HOME)
+    {
+        out[count++] = (Button){ 20, 24, 216, 40, tr(STR_HOME_LIBRARY), GREEN, ACT_LIBRARY };
+        out[count++] = (Button){ 20, 76, 216, 40, tr(STR_HOME_STORE), BLUE, ACT_STORE };
+        out[count++] = (Button){ 20, 128, 216, 40, "TWiLight Menu++", GRAY, ACT_TWILIGHT };
     }
     else if (view == VIEW_CONFIRM)
     {
@@ -284,6 +318,18 @@ static void drawBottom(void)
     }
     else if (view == VIEW_SETTINGS)
         gfxText(12, 8, tr(STR_SETTINGS), INK, 232);
+    else if (view == VIEW_LIBRARY)
+    {
+        for (int row = 0; row < 5 && libraryScroll + row < libraryCount; row++)
+        {
+            int index = libraryScroll + row;
+            gfxCard(6, 6 + row * 32, 242, 27, index == librarySelected ? COLOR(190, 232, 255) : WHITE);
+            gfxText(14, 14 + row * 32, library[index].title, library[index].lastPlayed ? GREEN : INK, 226);
+        }
+        if (!libraryCount)
+            gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
+        gfxText(6, 178, tr(STR_LIBRARY_HINT), GRAY, 250);
+    }
     else if (view == VIEW_BUSY)
         drawProgress();
     else if (view == VIEW_ERROR)
@@ -334,6 +380,8 @@ static void bootStep(const char *text)
     gfxPresent();
 }
 
+static void setTab(int next);
+
 static void transfer(bool download)
 {
     Game *game = current();
@@ -355,7 +403,15 @@ static void transfer(bool download)
     freeBytes = storageFreeBytes();
     filter();
     beep(lastError == NET_OK ? 1320 : 220);
-    changeView(VIEW_LIST);
+    changeView(download && lastError == NET_OK ? VIEW_DETAIL : VIEW_LIST);
+    if (download && lastError == NET_OK)
+    {
+        setTab(0);
+        for (int i = 0; i < visibleCount; i++)
+            if (&games[visible[i]] == game)
+                selected = i;
+        scroll = selected < ROWS ? 0 : selected - ROWS + 1;
+    }
     if (lastError == NET_OK)
         notify(download ? STR_DONE : STR_RELOADED);
     else if (lastError == NET_CANCELLED)
@@ -371,6 +427,37 @@ static void setTab(int next)
     filter();
 }
 
+static void restoreServices(void)
+{
+    irqSet(IRQ_VBLANK, vblank);
+    soundEnable();
+}
+
+static void play(const char *file)
+{
+    char path[160];
+    snprintf(path, sizeof(path), ROMS_DIR "/%s", file);
+    libraryLaunch(path);
+    restoreServices();
+    notify(STR_LAUNCH_FAILED);
+}
+
+static void launchTwilight(void)
+{
+    libraryLaunch(TWILIGHT_PATH);
+    restoreServices();
+    notify(STR_LAUNCH_FAILED);
+}
+
+static void openStore(void)
+{
+    changeView(VIEW_LIST);
+    reload();
+    scanKeys();
+    if (sdReady && !(keysHeld() & KEY_B))
+        transfer(false);
+}
+
 static void run(Action action)
 {
     beep(action <= ACT_TAB_UPDATES ? 880 : 660);
@@ -383,6 +470,21 @@ static void run(Action action)
             break;
         case ACT_RELOAD:
             transfer(false);
+            break;
+        case ACT_LIBRARY:
+            libraryScan();
+            librarySelected = libraryScroll = 0;
+            changeView(VIEW_LIBRARY);
+            break;
+        case ACT_STORE:
+            openStore();
+            break;
+        case ACT_TWILIGHT:
+            launchTwilight();
+            break;
+        case ACT_PLAY:
+            if (current())
+                play(current()->file);
             break;
         case ACT_RETRY:
             transfer(downloading);
@@ -397,7 +499,13 @@ static void run(Action action)
             changeView(VIEW_CONFIRM);
             break;
         case ACT_BACK:
-            changeView(view == VIEW_CONFIRM ? VIEW_DETAIL : VIEW_LIST);
+            if (view == VIEW_LIST || view == VIEW_LIBRARY)
+            {
+                netClose();
+                changeView(VIEW_HOME);
+            }
+            else
+                changeView(view == VIEW_CONFIRM ? VIEW_DETAIL : VIEW_LIST);
             break;
         case ACT_CONFIRM:
         {
@@ -445,6 +553,12 @@ static void tap(int x, int y)
             run(list[i].action);
             return;
         }
+    if (view == VIEW_LIBRARY && y >= 6 && y < 166 && libraryScroll + (y - 6) / 32 < libraryCount)
+    {
+        librarySelected = libraryScroll + (y - 6) / 32;
+        play(library[librarySelected].file);
+        return;
+    }
     int index = scroll + (y - LIST_TOP) / ROW_HEIGHT;
     if (view == VIEW_LIST && x < 246 && y >= LIST_TOP && y < LIST_TOP + ROWS * ROW_HEIGHT && index < visibleCount)
     {
@@ -463,18 +577,20 @@ int main(int argc, char **argv)
     gfxInit();
     bootStep("1/3 SD");
     sdReady = storageInit();
+    swiWaitForVBlank();
+    scanKeys();
+    if (sdReady && (keysHeld() & KEY_SELECT))
+        launchTwilight();
     if (sdReady)
         storageLoadSettings();
     i18nSetLanguage(settings.language);
     bootStep("2/3 Audio");
     irqSet(IRQ_VBLANK, vblank);
     soundEnable();
-    bootStep("3/3 Catalog");
-    reload();
+    if (sdReady)
+        storageLoadCatalog();
     keysSetRepeat(20, 5);
-    scanKeys();
-    if (sdReady && !(keysHeld() & KEY_B))
-        transfer(false);
+    changeView(VIEW_HOME);
 
     while (pmMainLoop())
     {
@@ -520,10 +636,23 @@ int main(int argc, char **argv)
             continue;
         }
 
-        if (view == VIEW_LIST)
+        if (view == VIEW_LIBRARY)
         {
-            if (down & KEY_START)
-                break;
+            if (libraryCount && (repeat & (KEY_UP | KEY_DOWN)))
+                librarySelected = (librarySelected + (repeat & KEY_UP ? libraryCount - 1 : 1)) % libraryCount;
+            if (librarySelected < libraryScroll)
+                libraryScroll = librarySelected;
+            if (librarySelected >= libraryScroll + 5)
+                libraryScroll = librarySelected - 4;
+            if (down & KEY_B)
+                run(ACT_BACK);
+            else if ((down & KEY_A) && librarySelected < libraryCount)
+                play(library[librarySelected].file);
+        }
+        else if (view == VIEW_LIST)
+        {
+            if (down & KEY_B)
+                run(ACT_BACK);
             if (repeat & KEY_UP)
                 moveSelection(-1);
             if (repeat & KEY_DOWN)
@@ -547,7 +676,9 @@ int main(int argc, char **argv)
                 focus = (focus + count - 1) % count;
             if (down & KEY_DOWN)
                 focus = (focus + 1) % count;
-            if (down & KEY_B)
+            if (view == VIEW_HOME && (down & KEY_START))
+                break;
+            if ((down & KEY_B) && view != VIEW_HOME)
                 run(ACT_BACK);
             else if (down & KEY_A)
                 run(list[focus].action);

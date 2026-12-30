@@ -51,3 +51,7 @@ La tienda se compila con devkitARM (`build-dsi`), con mbedTLS 3.6.4 construido y
 **Limitación de entropía:** el generador aleatorio usado para TLS se alimenta solo de temporizadores y reloj, así que es débil. El certificado del servidor se verifica, pero la conexión es únicamente para el catálogo y las descargas públicas: no la uses para contraseñas ni datos privados.
 
 La verificación de certificados depende de la fecha de la consola.
+
+## Cargador de homebrew
+
+`tools/build_loader.sh` descarga el cargador de devkitPro (nds-hb-menu y nds-bootloader), con licencia GPL-2.0-o-posterior. Si distribuyes la tienda compilada, debe cumplir esa licencia.

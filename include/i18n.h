@@ -23,6 +23,10 @@
     X(NO_SD, "No se detecta la tarjeta SD", "SD card not found") X(NO_CATALOG, "Falta el catálogo o está dañado", "Catalog missing or corrupt") \
     X(RELOADED, "Catálogo recargado", "Catalog reloaded") X(CACHE_CLEARED, "Caché borrada", "Cache cleared") \
     X(DELETED, "Juego borrado", "Game deleted") X(WRITE_ERROR, "Error al escribir en la SD", "SD write error") \
+    X(HOME_LIBRARY, "Biblioteca / Mis juegos", "Library / My games") X(HOME_STORE, "Tienda", "Store") \
+    X(PLAY, "Jugar ahora", "Play now") X(LAST_PLAYED, "Último jugado", "Last played") \
+    X(LIBRARY_HINT, "A: jugar  B: menú", "A: play  B: menu") \
+    X(LAUNCH_FAILED, "No se pudo abrir el .nds", "Could not launch the .nds") \
     X(NOT_DSI, "Aviso: no está en modo DSi", "Warning: not in DSi mode")
 
 #define STRING_ID(id, es, en) STR_##id,
