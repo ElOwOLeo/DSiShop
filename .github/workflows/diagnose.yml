@@ -3,48 +3,45 @@ on:
   workflow_dispatch:
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [v2.0.2, v1.25.0, v1.24.0]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - name: Write test files
         run: |
-          mkdir -p diag out
-          cat > diag/main.c <<'CODE'
+          mkdir -p source
+          cat > source/main.c <<'CODE'
           #include <stdio.h>
           #include <nds.h>
+          #include <dswifi9.h>
+          #include "version.h"
 
           int main(int argc, char **argv)
           {
               defaultExceptionHandler();
               consoleDemoInit();
-              printf("BOOT OK\nMode: %s\n", isDSiMode() ? "DSi" : "DS");
+              printf("BOOT OK %s\nMode: %s\nConnecting...\n", VERSION, isDSiMode() ? "DSi" : "DS");
+              bool ok = Wifi_InitDefault(WFC_CONNECT | WIFI_ATTEMPT_DSI_MODE);
+              printf(ok ? "WIFI OK\n" : "WIFI FAILED\n");
               while (1)
                   swiWaitForVBlank();
           }
           CODE
-          cat > diag/build.sh <<'CODE'
+          cat > build.sh <<'CODE'
           set -e
           core=${BLOCKSDS:-/opt/wonderful/thirdparty/blocksds/core}
-          ext=$core/../external
-          wifi=$core/sys/arm7/main_core/arm7_dswifi_maxmod.elf
-          hello() {
-            rm -rf build
-            make NAME=$1 SOURCEDIRS=diag INCLUDEDIRS=diag LIBS="-lnds9 -lc" LIBDIRS=$core/libs/libnds ARM7ELF=$wifi $2
-            cp $1.nds out/
-          }
-          hello A-wifi-no-upgrade
-          /opt/wonderful/bin/wf-pacman -Syu --noconfirm
-          /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls
-          hello B-wifi-dsi-layout SPECS=$core/sys/crts/dsi_arm9.specs
-          make -C sdk/examples/dswifi/get_website_ssl BLOCKSDS=$core BLOCKSDSEXT=$ext
-          cp sdk/examples/dswifi/get_website_ssl/*.nds out/C-official-example.nds
+          arm7=$(find $core/sys -name arm7_dswifi.elf | head -n 1)
+          printf '#define VERSION "%s"\n' "$1" > source/version.h
+          printf '%s\n' 'NAME := test' 'SOURCEDIRS := source' "ARM7ELF := $arm7" 'LIBS := -ldswifi9 -lnds9 -lc' "LIBDIRS := $core/libs/dswifi $core/libs/libnds" "include $core/sys/default_makefiles/rom_arm9/Makefile" > Makefile
+          make
+          cp test.nds wifi-$1.nds
           CODE
-      - name: Get official examples
-        run: git clone --depth 1 https://github.com/blocksds/sdk.git sdk
-      - name: Build three variants
-        run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh diag/build.sh
+      - name: Build
+        run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-${{ matrix.version }} sh build.sh ${{ matrix.version }}
       - uses: actions/upload-artifact@v4
         with:
-          name: DSshop-diagnose
-          path: out/*.nds
+          name: wifi-${{ matrix.version }}
+          path: wifi-*.nds
           if-no-files-found: error
