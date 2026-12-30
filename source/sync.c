@@ -2,6 +2,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <mbedtls/sha256.h>
+
 #include "sync.h"
 
 #define MARGIN (2 * 1024 * 1024)
@@ -10,7 +12,10 @@ typedef struct {
     FILE *file;
     uint32_t crc;
     uint32_t limit;
+    mbedtls_sha256_context sha;
 } Output;
+
+static char digest[65];
 
 volatile uint32_t transferred;
 
@@ -25,6 +30,7 @@ static bool writeSink(const void *data, size_t length, void *context)
     for (size_t i = 0; i < length; i++)
         output->crc = crcTable[(output->crc ^ bytes[i]) & 0xFF] ^ (output->crc >> 8);
     transferred += length;
+    mbedtls_sha256_update(&output->sha, data, length);
     return fwrite(data, 1, length, output->file) == length;
 }
 
@@ -43,9 +49,16 @@ static NetError fetch(const char *relative, const char *path, uint32_t limit, ui
     Output output = { fopen(path, "wb"), 0xFFFFFFFF, limit };
     if (!output.file)
         return NET_WRITE;
+    mbedtls_sha256_init(&output.sha);
+    mbedtls_sha256_starts(&output.sha, 0);
     setvbuf(output.file, buffer, _IOFBF, sizeof(buffer));
     transferred = 0;
     NetError error = netGet(url, writeSink, &output, tick);
+    unsigned char hash[32];
+    mbedtls_sha256_finish(&output.sha, hash);
+    mbedtls_sha256_free(&output.sha);
+    for (int i = 0; i < 32; i++)
+        snprintf(digest + i * 2, 3, "%02x", hash[i]);
     if (fclose(output.file) != 0 && error == NET_OK)
         error = NET_WRITE;
     if (error != NET_OK)
@@ -142,7 +155,7 @@ NetError syncDownload(const Game *game, NetTick tick)
         return error;
     char text[9];
     snprintf(text, sizeof(text), "%08lx", (unsigned long)crc);
-    if (transferred != game->size || strcmp(text, game->crc32))
+    if (transferred != game->size || strcmp(text, game->crc32) || (game->sha256[0] && strcmp(digest, game->sha256)))
         error = NET_CORRUPT;
     else if (!replace(part, path) || !storageRecordInstall(game))
         error = NET_WRITE;

@@ -6,6 +6,7 @@ on:
       - "include/**"
       - "Makefile"
       - "icon.bmp"
+      - "tools/build_mbedtls.sh"
       - ".github/workflows/build-dsi.yml"
   workflow_dispatch:
 permissions:
@@ -15,7 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh -c '/opt/wonderful/bin/wf-pacman -Syu --noconfirm && /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls && make'
+      - uses: actions/cache@v4
+        with:
+          path: mbed
+          key: mbedtls-3.6.4-${{ hashFiles('tools/build_mbedtls.sh') }}
+      - run: docker run --rm -v "$PWD":/work -w /work devkitpro/devkitarm:latest bash -c 'bash tools/build_mbedtls.sh && make'
       - uses: actions/upload-artifact@v4
         with:
           name: DSshop

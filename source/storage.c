@@ -142,7 +142,7 @@ bool storageLoadCatalog(void)
         snprintf(game->version, sizeof(game->version), "%s", stringOf(entry, "version"));
         snprintf(game->description, sizeof(game->description), "%s", stringOf(entry, "description"));
         const struct { char *out; size_t size; const char *key; } fields[] = {
-            { game->crc32, sizeof(game->crc32), "crc32" }, { game->ndsPath, sizeof(game->ndsPath), "nds_path" },
+            { game->crc32, sizeof(game->crc32), "crc32" }, { game->sha256, sizeof(game->sha256), "sha256" }, { game->ndsPath, sizeof(game->ndsPath), "nds_path" },
             { game->iconPath, sizeof(game->iconPath), "icon_path" }, { game->coverPath, sizeof(game->coverPath), "cover_path" },
             { game->iconHash, sizeof(game->iconHash), "icon_hash" }, { game->coverHash, sizeof(game->coverHash), "cover_hash" } };
         for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)

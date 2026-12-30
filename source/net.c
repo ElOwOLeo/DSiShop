@@ -5,7 +5,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
-#include <sys/select.h>
+#include <sys/ioctl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 
@@ -46,7 +46,7 @@ static bool waitStep(unsigned since, unsigned limit)
         failure = NET_TIMEOUT;
     else
     {
-        cothread_yield();
+        swiWaitForVBlank();
         return true;
     }
     return false;
@@ -84,7 +84,7 @@ NetError netStart(NetTick tick)
     currentTick = tick;
     failure = NET_OK;
     if (!wifiReady)
-        wifiReady = Wifi_InitDefault(INIT_ONLY | WIFI_ATTEMPT_DSI_MODE);
+        wifiReady = Wifi_InitDefault(INIT_ONLY);
     if (!wifiReady)
         return NET_NO_WIFI;
     if (Wifi_AssocStatus() != ASSOCSTATUS_ASSOCIATED)
@@ -127,31 +127,20 @@ NetError netStart(NetTick tick)
 static NetError openConnection(const char *host)
 {
     netClose();
-    struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
-    struct addrinfo *address = NULL;
-    if (getaddrinfo(host, "443", &hints, &address) != 0 || !address)
+    struct hostent *entry = gethostbyname(host);
+    if (!entry || !entry->h_addr_list[0])
         return NET_DNS;
-    sock = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+    sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0)
-    {
-        freeaddrinfo(address);
         return NET_CONNECT;
-    }
-    fcntl(sock, F_SETFL, O_NONBLOCK);
-    int result = connect(sock, address->ai_addr, address->ai_addrlen);
-    freeaddrinfo(address);
-    unsigned since = frameCount;
-    while (result != 0)
-    {
-        fd_set writable;
-        FD_ZERO(&writable);
-        FD_SET(sock, &writable);
-        struct timeval zero = { 0, 0 };
-        if (select(sock + 1, NULL, &writable, NULL, &zero) > 0)
-            break;
-        if (!waitStep(since, IO_FRAMES))
-            return failure;
-    }
+    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons(443) };
+    memcpy(&address.sin_addr, entry->h_addr_list[0], sizeof(address.sin_addr));
+    if (connect(sock, (struct sockaddr *)&address, sizeof(address)) != 0)
+        return NET_CONNECT;
+    int enabled = 1;
+    ioctl(sock, FIONBIO, &enabled);
+    unsigned since;
+    int result;
     if (mbedtls_ssl_session_reset(&ssl) != 0 || mbedtls_ssl_set_hostname(&ssl, host) != 0)
         return NET_TLS;
     mbedtls_ssl_set_bio(&ssl, NULL, bioSend, bioReceive, NULL);
@@ -159,7 +148,12 @@ static NetError openConnection(const char *host)
     while ((result = mbedtls_ssl_handshake(&ssl)) != 0)
     {
         if (result != MBEDTLS_ERR_SSL_WANT_READ && result != MBEDTLS_ERR_SSL_WANT_WRITE)
-            return result == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ? NET_CERT : NET_TLS;
+        {
+            if (result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED)
+                return NET_TLS;
+            uint32_t flags = mbedtls_ssl_get_verify_result(&ssl);
+            return flags & (MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE) ? NET_CLOCK : NET_CERT;
+        }
         if (!waitStep(since, IO_FRAMES))
             return failure;
     }

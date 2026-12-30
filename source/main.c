@@ -208,7 +208,7 @@ static int buttons(Button *out)
 static StringId errorText(NetError error)
 {
     static const StringId texts[] = { STR_DONE, STR_ERR_WIFI, STR_ERR_DNS, STR_ERR_CONNECT, STR_ERR_CERT, STR_ERR_TLS,
-        STR_ERR_TIMEOUT, STR_ERR_HTTP, STR_WRITE_ERROR, STR_ERR_SPACE, STR_ERR_CORRUPT, STR_CANCELLED };
+        STR_ERR_TIMEOUT, STR_ERR_HTTP, STR_WRITE_ERROR, STR_ERR_SPACE, STR_ERR_CORRUPT, STR_CANCELLED, STR_ERR_CLOCK };
     return texts[error];
 }
 
@@ -476,7 +476,7 @@ int main(int argc, char **argv)
     if (sdReady && !(keysHeld() & KEY_B))
         transfer(false);
 
-    while (1)
+    while (pmMainLoop())
     {
         drawTop();
         drawBottom();

@@ -124,7 +124,7 @@ int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines)
 void gfxPresent(void)
 {
     DC_FlushRange(buffers, sizeof(buffers));
-    cothread_yield_irq(IRQ_VBLANK);
+    swiWaitForVBlank();
     for (int screen = 0; screen < 2; screen++)
         dmaCopy(buffers[screen], bgGetGfxPtr(backgrounds[screen]), sizeof(buffers[screen]));
 }

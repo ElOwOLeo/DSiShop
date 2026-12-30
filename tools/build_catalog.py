@@ -185,6 +185,7 @@ def load_game(folder, report):
         "file": info["file"],
         "size_bytes": size,
         "crc32": file_crc32(nds_path),
+        "sha256": hashlib.sha256(nds_path.read_bytes()).hexdigest(),
         "description": info["description"],
         "icon_path": f"assets/{game_id}/icon.bin",
         "cover_path": f"assets/{game_id}/cover.bin",

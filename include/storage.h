@@ -16,6 +16,7 @@ typedef struct {
     char file[64];
     char description[256];
     char crc32[9];
+    char sha256[65];
     char ndsPath[80];
     char iconPath[80];
     char coverPath[80];

@@ -14,6 +14,7 @@
     X(ERR_DNS, "Fallo de DNS. Revisa la conexión.", "DNS failed. Check the connection.") \
     X(ERR_CONNECT, "No se pudo conectar o se cortó la conexión.", "Could not connect or connection lost.") \
     X(ERR_CERT, "Certificado no válido. Revisa la fecha de la consola o cacert.pem.", "Invalid certificate. Check the console date or cacert.pem.") \
+    X(ERR_CLOCK, "La fecha de la consola parece incorrecta. Ajústala en la configuración de la DSi y reintenta.", "The console date looks wrong. Set it in the DSi settings and retry.") \
     X(ERR_TLS, "Fallo de conexión segura (TLS).", "Secure connection (TLS) failed.") \
     X(ERR_TIMEOUT, "Tiempo de espera agotado.", "Connection timed out.") \
     X(ERR_HTTP, "El servidor no entregó el archivo.", "The server did not deliver the file.") \

@@ -43,3 +43,11 @@ store.json           versión de la tienda (reservado para V2)
 ```
 
 El `.nds` de ejemplo se compiló aparte a partir de `examples/hello-dsi/main.c`; no lo genera ningún workflow.
+
+## Compilación y seguridad
+
+La tienda se compila con devkitARM (`build-dsi`), con mbedTLS 3.6.4 construido y cacheado en el propio workflow.
+
+**Limitación de entropía:** el generador aleatorio usado para TLS se alimenta solo de temporizadores y reloj, así que es débil. El certificado del servidor se verifica, pero la conexión es únicamente para el catálogo y las descargas públicas: no la uses para contraseñas ni datos privados.
+
+La verificación de certificados depende de la fecha de la consola.
