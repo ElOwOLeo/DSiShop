@@ -27,7 +27,7 @@ jobs:
           /opt/wonderful/bin/wf-pacman -Syu --noconfirm
           /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls
           core=/opt/blocksds/core
-          arm7=$core/sys/arm7/main_core
+          arm7=$core=${BLOCKSDS:-/opt/wonderful/thirdparty/blocksds/core}
           rm -rf build
           make NAME=1-hello SOURCEDIRS=diag INCLUDEDIRS=diag LIBS=-lnds9 LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_maxmod.elf
           rm -rf build
