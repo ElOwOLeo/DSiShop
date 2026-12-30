@@ -327,7 +327,12 @@ static void drawBottom(void)
         gfxWrap(12, 58, tr(STR_SAVES_KEPT), INK, 232, 3);
     }
     else if (view == VIEW_SETTINGS)
+    {
+        char builds[48];
         gfxText(12, 8, tr(STR_SETTINGS), INK, 232);
+        snprintf(builds, sizeof(builds), "Build %d / web %d", APP_BUILD, update.build);
+        gfxText(244 - gfxTextWidth(builds), 8, builds, GRAY, 160);
+    }
     else if (view == VIEW_LIBRARY)
     {
         for (int row = 0; row < 5 && libraryScroll + row < libraryCount; row++)
@@ -445,11 +450,8 @@ static void checkUpdate(bool manual)
         changeView(VIEW_UPDATE);
     else if (manual && error == NET_OK)
         notify(STR_UP_TO_DATE);
-    else if (manual)
-    {
-        lastError = error;
+    else if (error != NET_OK)
         notify(errorText(error));
-    }
 }
 
 static void installUpdate(void)
