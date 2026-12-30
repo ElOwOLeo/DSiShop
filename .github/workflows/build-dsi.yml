@@ -1,25 +1,22 @@
-name: Build DSi
-
+name: build-dsi
 on:
   push:
     paths:
       - "source/**"
       - "include/**"
       - "Makefile"
+      - "icon.bmp"
       - ".github/workflows/build-dsi.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: skylyrac/blocksds:slim-v2.1.0
     steps:
-      - uses: actions/checkout@v7
-      - run: make
-      - uses: actions/upload-artifact@v7
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh -c '/opt/wonderful/bin/wf-pacman -Syu --noconfirm && /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls && make'
+      - uses: actions/upload-artifact@v4
         with:
           name: DSshop
           path: DSshop.nds

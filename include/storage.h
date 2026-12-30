@@ -15,6 +15,12 @@ typedef struct {
     char localVersion[16];
     char file[64];
     char description[256];
+    char crc32[9];
+    char ndsPath[80];
+    char iconPath[80];
+    char coverPath[80];
+    char iconHash[12];
+    char coverHash[12];
     int versionCode;
     int localVersionCode;
     uint32_t size;
@@ -38,3 +44,5 @@ bool storageDeleteGame(const Game *game);
 void storageClearCache(void);
 bool storageLoadImage(const char *kind, const char *id, uint16_t *pixels, int count);
 uint64_t storageFreeBytes(void);
+bool storageCatalogValid(const char *path);
+bool storageRecordInstall(const Game *game);

@@ -8,7 +8,17 @@
     X(CLEAR_CACHE, "Limpiar caché", "Clear cache") X(AUTHOR, "Autor", "Author") X(EMPTY, "No hay juegos aquí", "No games here") \
     X(CONFIRM, "¿Borrar este juego?", "Delete this game?") X(SAVES_KEPT, "Las partidas guardadas (.sav) se conservan.", "Save files (.sav) are kept.") \
     X(HINT, "A: ver  Y: recargar  START: salir", "A: view  Y: reload  START: exit") \
-    X(PHASE3, "Las descargas llegan en la Fase 3", "Downloads arrive in Phase 3") \
+    X(SYNCING, "Actualizando catálogo...", "Updating catalog...") X(DOWNLOADING, "Descargando", "Downloading") \
+    X(DONE, "Descarga completada", "Download complete") X(CANCELLED, "Cancelado", "Cancelled") X(RETRY, "Reintentar", "Retry") \
+    X(ERR_WIFI, "Sin Wi-Fi. Configura una red 2.4 GHz WPA/WPA2 en las ranuras avanzadas (4 a 6) de la DSi.", "No Wi-Fi. Set up a 2.4 GHz WPA/WPA2 network in the DSi advanced slots (4 to 6).") \
+    X(ERR_DNS, "Fallo de DNS. Revisa la conexión.", "DNS failed. Check the connection.") \
+    X(ERR_CONNECT, "No se pudo conectar o se cortó la conexión.", "Could not connect or connection lost.") \
+    X(ERR_CERT, "Certificado no válido. Revisa la fecha de la consola o cacert.pem.", "Invalid certificate. Check the console date or cacert.pem.") \
+    X(ERR_TLS, "Fallo de conexión segura (TLS).", "Secure connection (TLS) failed.") \
+    X(ERR_TIMEOUT, "Tiempo de espera agotado.", "Connection timed out.") \
+    X(ERR_HTTP, "El servidor no entregó el archivo.", "The server did not deliver the file.") \
+    X(ERR_SPACE, "Espacio insuficiente en la SD.", "Not enough space on the SD card.") \
+    X(ERR_CORRUPT, "Archivo incompleto o dañado (CRC32).", "Incomplete or corrupt file (CRC32).") \
     X(NO_SD, "No se detecta la tarjeta SD", "SD card not found") X(NO_CATALOG, "Falta el catálogo o está dañado", "Catalog missing or corrupt") \
     X(RELOADED, "Catálogo recargado", "Catalog reloaded") X(CACHE_CLEARED, "Caché borrada", "Cache cleared") \
     X(DELETED, "Juego borrado", "Game deleted") X(WRITE_ERROR, "Error al escribir en la SD", "SD write error") \

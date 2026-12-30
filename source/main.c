@@ -6,9 +6,10 @@
 #include "gfx.h"
 #include "i18n.h"
 #include "storage.h"
+#include "sync.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -28,11 +29,33 @@ static int visibleCount;
 static StringId message;
 static bool sdReady;
 static uint64_t freeBytes;
+static bool downloading, cancelRequested;
+static NetError lastError;
+static unsigned startFrame, drawnFrame;
+static int toneFrames;
+static int tone;
 
 static void notify(StringId id)
 {
     message = id;
     messageFrames = 180;
+}
+
+static void beep(int frequency)
+{
+    if (!settings.sound)
+        return;
+    if (toneFrames)
+        soundKill(tone);
+    tone = soundPlayPSG(DutyCycle_50, frequency, 40, 64);
+    toneFrames = 5;
+}
+
+static void vblank(void)
+{
+    frameCount++;
+    if (toneFrames && --toneFrames == 0)
+        soundKill(tone);
 }
 
 static Game *current(void)
@@ -115,7 +138,7 @@ static void drawTop(void)
     gfxRect(0, 0, 256, 20, CYAN);
     gfxText(6, 5, "DSshop", WHITE, 60);
     for (int i = 0; i < 3; i++)
-        gfxRect(58 + i * 5, 12 - i * 3, 3, 3 + i * 3, SHADOW);
+        gfxRect(58 + i * 5, 12 - i * 3, 3, 3 + i * 3, netOnline() ? WHITE : GRAY);
     snprintf(text, sizeof(text), "Updates: %d", updates);
     gfxText(84, 5, text, WHITE, 90);
     formatSize(size, sizeof(size), freeBytes);
@@ -172,7 +195,41 @@ static int buttons(Button *out)
         out[count++] = (Button){ 28, 104, 200, 30, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
         out[count++] = (Button){ 28, 142, 200, 30, tr(STR_BACK), GRAY, ACT_BACK };
     }
+    else if (view == VIEW_BUSY)
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_CANCEL), CORAL, ACT_BACK };
+    else if (view == VIEW_ERROR)
+    {
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_RETRY), BLUE, ACT_RETRY };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
+    }
     return count;
+}
+
+static StringId errorText(NetError error)
+{
+    static const StringId texts[] = { STR_DONE, STR_ERR_WIFI, STR_ERR_DNS, STR_ERR_CONNECT, STR_ERR_CERT, STR_ERR_TLS,
+        STR_ERR_TIMEOUT, STR_ERR_HTTP, STR_WRITE_ERROR, STR_ERR_SPACE, STR_ERR_CORRUPT, STR_CANCELLED };
+    return texts[error];
+}
+
+static void drawProgress(void)
+{
+    Game *game = current();
+    gfxText(12, 12, tr(downloading ? STR_DOWNLOADING : STR_SYNCING), INK, 232);
+    if (!downloading || !game || !game->size)
+        return;
+    char text[48], done[24], total[24];
+    unsigned percent = (uint64_t)transferred * 100 / game->size;
+    unsigned frames = frameCount - startFrame;
+    gfxWrap(12, 30, game->name, INK, 232, 2);
+    gfxRect(12, 62, 232, 16, SHADOW);
+    gfxRect(12, 62, percent * 232 / 100, 16, BLUE);
+    formatSize(done, sizeof(done), transferred);
+    formatSize(total, sizeof(total), game->size);
+    snprintf(text, sizeof(text), "%u%%  %s / %s", percent, done, total);
+    gfxText(12, 86, text, INK, 232);
+    snprintf(text, sizeof(text), "%u KB/s", frames ? (unsigned)((uint64_t)transferred * 60 / frames / 1024) : 0);
+    gfxText(12, 100, text, GRAY, 232);
 }
 
 static void drawBottom(void)
@@ -227,6 +284,10 @@ static void drawBottom(void)
     }
     else if (view == VIEW_SETTINGS)
         gfxText(12, 8, tr(STR_SETTINGS), INK, 232);
+    else if (view == VIEW_BUSY)
+        drawProgress();
+    else if (view == VIEW_ERROR)
+        gfxWrap(12, 24, tr(errorText(lastError)), CORAL, 232, 6);
     if (messageFrames > 0 || !isDSiMode())
     {
         gfxRect(0, 176, 256, 16, INK);
@@ -240,6 +301,56 @@ static void changeView(View next)
     focus = 0;
 }
 
+static bool tick(void)
+{
+    if (frameCount - drawnFrame >= 12)
+    {
+        drawnFrame = frameCount;
+        scanKeys();
+        u32 keys = keysDown();
+        if (keys & KEY_B)
+            cancelRequested = true;
+        if (keys & KEY_TOUCH)
+        {
+            touchPosition point;
+            touchRead(&point);
+            if (point.px >= 28 && point.px < 228 && point.py >= 144 && point.py < 176)
+                cancelRequested = true;
+        }
+        drawTop();
+        drawBottom();
+        gfxPresent();
+    }
+    return !cancelRequested;
+}
+
+static void transfer(bool download)
+{
+    Game *game = current();
+    if (!sdReady || (download && !game))
+    {
+        notify(STR_NO_SD);
+        return;
+    }
+    downloading = download;
+    cancelRequested = false;
+    startFrame = frameCount;
+    transferred = 0;
+    changeView(VIEW_BUSY);
+    lastError = download ? syncDownload(game, tick) : syncStore(tick);
+    storageLoadCatalog();
+    freeBytes = storageFreeBytes();
+    filter();
+    beep(lastError == NET_OK ? 1320 : 220);
+    changeView(VIEW_LIST);
+    if (lastError == NET_OK)
+        notify(download ? STR_DONE : STR_RELOADED);
+    else if (lastError == NET_CANCELLED)
+        notify(STR_CANCELLED);
+    else
+        changeView(VIEW_ERROR);
+}
+
 static void setTab(int next)
 {
     tab = (next + 3) % 3;
@@ -249,6 +360,7 @@ static void setTab(int next)
 
 static void run(Action action)
 {
+    beep(action <= ACT_TAB_UPDATES ? 880 : 660);
     switch (action)
     {
         case ACT_TAB_ALL:
@@ -257,13 +369,16 @@ static void run(Action action)
             setTab(action - ACT_TAB_ALL);
             break;
         case ACT_RELOAD:
-            reload();
+            transfer(false);
+            break;
+        case ACT_RETRY:
+            transfer(downloading);
             break;
         case ACT_SETTINGS:
             changeView(VIEW_SETTINGS);
             break;
         case ACT_PRIMARY:
-            notify(STR_PHASE3);
+            transfer(true);
             break;
         case ACT_DELETE:
             changeView(VIEW_CONFIRM);
@@ -336,8 +451,12 @@ int main(int argc, char **argv)
     if (sdReady)
         storageLoadSettings();
     i18nSetLanguage(settings.language);
+    irqSet(IRQ_VBLANK, vblank);
+    soundEnable();
     reload();
     keysSetRepeat(20, 5);
+    if (sdReady)
+        transfer(false);
 
     while (1)
     {
@@ -396,7 +515,7 @@ int main(int argc, char **argv)
             if (down & KEY_R)
                 setTab(tab + 1);
             if (down & KEY_Y)
-                reload();
+                transfer(false);
             if (down & KEY_SELECT)
                 changeView(VIEW_SETTINGS);
             if ((down & KEY_A) && current())
@@ -417,5 +536,6 @@ int main(int argc, char **argv)
         }
     }
 
+    netShutdown();
     return 0;
 }

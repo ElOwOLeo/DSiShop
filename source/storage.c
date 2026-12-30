@@ -141,6 +141,12 @@ bool storageLoadCatalog(void)
         snprintf(game->author, sizeof(game->author), "%s", stringOf(entry, "author"));
         snprintf(game->version, sizeof(game->version), "%s", stringOf(entry, "version"));
         snprintf(game->description, sizeof(game->description), "%s", stringOf(entry, "description"));
+        const struct { char *out; size_t size; const char *key; } fields[] = {
+            { game->crc32, sizeof(game->crc32), "crc32" }, { game->ndsPath, sizeof(game->ndsPath), "nds_path" },
+            { game->iconPath, sizeof(game->iconPath), "icon_path" }, { game->coverPath, sizeof(game->coverPath), "cover_path" },
+            { game->iconHash, sizeof(game->iconHash), "icon_hash" }, { game->coverHash, sizeof(game->coverHash), "cover_hash" } };
+        for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+            snprintf(fields[i].out, fields[i].size, "%s", stringOf(entry, fields[i].key));
         game->versionCode = numberOf(entry, "version_code");
         game->size = numberOf(entry, "size_bytes");
         applyInstalled(game, installed);
@@ -226,4 +232,35 @@ uint64_t storageFreeBytes(void)
     if (statvfs("sd:/", &info) != 0)
         return 0;
     return (uint64_t)info.f_bavail * info.f_frsize;
+}
+
+bool storageCatalogValid(const char *path)
+{
+    cJSON *catalog = readJson(path);
+    bool ok = numberOf(catalog, "schema_version") == 1 && cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(catalog, "games"));
+    cJSON_Delete(catalog);
+    return ok;
+}
+
+bool storageRecordInstall(const Game *game)
+{
+    cJSON *installed = readJson(INSTALLED_PATH);
+    if (!installed)
+        installed = cJSON_CreateObject();
+    cJSON *list = cJSON_GetObjectItemCaseSensitive(installed, "games");
+    if (!list)
+        list = cJSON_AddArrayToObject(installed, "games");
+    for (int i = cJSON_GetArraySize(list) - 1; i >= 0; i--)
+        if (!strcmp(stringOf(cJSON_GetArrayItem(list, i), "id"), game->id))
+            cJSON_DeleteItemFromArray(list, i);
+    cJSON *entry = cJSON_CreateObject();
+    cJSON_AddStringToObject(entry, "id", game->id);
+    cJSON_AddNumberToObject(entry, "version_code", game->versionCode);
+    cJSON_AddStringToObject(entry, "version", game->version);
+    cJSON_AddStringToObject(entry, "file", game->file);
+    cJSON_AddStringToObject(entry, "crc32", game->crc32);
+    cJSON_AddItemToArray(list, entry);
+    bool ok = writeJson(INSTALLED_PATH, installed);
+    cJSON_Delete(installed);
+    return ok;
 }
