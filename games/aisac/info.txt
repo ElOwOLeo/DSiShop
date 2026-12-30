@@ -1,0 +1,7 @@
+id=aisac
+name=aisac
+author=ElOwOLeo
+version=1.0
+version_code=1
+file=aisac.nds
+description=Aisac and his Aisac live in small Aisac
