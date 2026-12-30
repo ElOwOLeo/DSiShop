@@ -29,9 +29,9 @@ jobs:
           core=${BLOCKSDS:-/opt/wonderful/thirdparty/blocksds/core}
           arm7=$core/sys/arm7/main_core
           rm -rf build
-          make NAME=1-hello SOURCEDIRS=diag INCLUDEDIRS=diag LIBS=-lnds9 LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_maxmod.elf
+          make NAME=1-hello SOURCEDIRS=diag INCLUDEDIRS=diag LIBS="-lnds9 -lc" LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_maxmod.elf
           rm -rf build
-          make NAME=2-hello-wifi SOURCEDIRS=diag INCLUDEDIRS=diag LIBS=-lnds9 LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
+          make NAME=2-hello-wifi SOURCEDIRS=diag INCLUDEDIRS=diag LIBS="-lnds9 -lc" LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
           rm -rf build
           make NAME=3-app ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
           cp 1-hello.nds 2-hello-wifi.nds 3-app.nds out/
