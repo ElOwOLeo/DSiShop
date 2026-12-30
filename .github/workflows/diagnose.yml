@@ -1,0 +1,45 @@
+name: diagnose-dsi
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write test files
+        run: |
+          mkdir -p diag out
+          cat > diag/main.c <<'CODE'
+          #include <stdio.h>
+          #include <nds.h>
+
+          int main(int argc, char **argv)
+          {
+              defaultExceptionHandler();
+              consoleDemoInit();
+              printf("BOOT OK\nMode: %s\n", isDSiMode() ? "DSi" : "DS");
+              while (1)
+                  swiWaitForVBlank();
+          }
+          CODE
+          cat > diag/build.sh <<'CODE'
+          set -e
+          /opt/wonderful/bin/wf-pacman -Syu --noconfirm
+          /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls
+          core=/opt/blocksds/core
+          arm7=$core/sys/arm7/main_core
+          rm -rf build
+          make NAME=1-hello SOURCEDIRS=diag INCLUDEDIRS=diag LIBS=-lnds9 LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_maxmod.elf
+          rm -rf build
+          make NAME=2-hello-wifi SOURCEDIRS=diag INCLUDEDIRS=diag LIBS=-lnds9 LIBDIRS=$core/libs/libnds ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
+          rm -rf build
+          make NAME=3-app ARM7ELF=$arm7/arm7_dswifi_maxmod.elf
+          cp 1-hello.nds 2-hello-wifi.nds 3-app.nds out/
+          CODE
+      - name: Build three variants
+        run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh diag/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DSshop-diagnose
+          path: out/*.nds
+          if-no-files-found: error
