@@ -4,7 +4,7 @@ NAME := DSshop
 GAME_TITLE := DSshop
 GAME_SUBTITLE := Homebrew store
 GAME_AUTHOR := DSshop
-GAME_ICON := icon.bmp
+#GAME_ICON := icon.bmp
 SOURCEDIRS := source
 INCLUDEDIRS := include source
 
