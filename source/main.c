@@ -3,7 +3,11 @@
 
 #include <nds.h>
 
+#include <time.h>
+
+#include "art.h"
 #include "gfx.h"
+#include "sfx.h"
 #include "i18n.h"
 #include "library.h"
 #include "storage.h"
@@ -38,8 +42,6 @@ static char transferName[64];
 static bool downloading, cancelRequested;
 static NetError lastError;
 static unsigned startFrame, drawnFrame;
-static int toneFrames;
-static int tone;
 
 static void notify(StringId id)
 {
@@ -47,21 +49,9 @@ static void notify(StringId id)
     messageFrames = 180;
 }
 
-static void beep(int frequency)
-{
-    if (!settings.sound)
-        return;
-    if (toneFrames)
-        soundKill(tone);
-    tone = soundPlayPSG(DutyCycle_50, frequency, 40, 64);
-    toneFrames = 5;
-}
-
 static void vblank(void)
 {
     frameCount++;
-    if (toneFrames && --toneFrames == 0)
-        soundKill(tone);
 }
 
 static Game *current(void)
@@ -120,42 +110,99 @@ static void badge(int x, int y, const Game *game)
     gfxText(x + 4, y + 2, label, WHITE, 100);
 }
 
-static void image(int x, int y, int width, int height, const char *kind, const char *id)
+static int librarySelected, libraryScroll;
+static int animation, listPixels, libraryPixels;
+
+static void picture(int x, int y, int width, int height, const u16 *pixels)
 {
-    static u16 pixels[128 * 96];
-    if (storageLoadImage(kind, id, pixels, width * height))
+    if (pixels)
     {
         gfxImage(x, y, width, height, pixels);
         return;
     }
-    gfxRect(x, y, width, height, SHADOW);
+    gfxRound(x, y, width, height, SHADOW);
+    gfxRound(x + width / 2 - 8, y + height / 2 - 8, 16, 16, CYAN);
     gfxText(x + width / 2 - 3, y + height / 2 - 5, "?", WHITE, 6);
 }
 
-static int librarySelected, libraryScroll;
-
-static void drawHeader(void)
+static u16 pulse(void)
 {
-    gfxTarget(SCREEN_TOP);
+    int wave = frameCount % 64;
+    wave = wave < 32 ? wave : 63 - wave;
+    return COLOR(0, 130 + wave * 3, 220);
+}
+
+static int glide(int value, int target)
+{
+    int step = (target - value) / 3;
+    return value + (step ? step : (target > value) - (target < value));
+}
+
+static const Game *gameForFile(const char *file)
+{
+    for (int i = 0; i < gameCount; i++)
+        if (!strcasecmp(games[i].file, file))
+            return &games[i];
+    return NULL;
+}
+
+static void drawBar(void)
+{
+    char text[16];
+    time_t now = time(NULL);
+    struct tm *local = localtime(&now);
+    unsigned battery = pmGetBatteryState();
+    int level = PM_BATT_LEVEL(battery);
+    gfxOffset(0);
     gfxRect(0, 0, 256, 192, SKY);
-    gfxRect(0, 0, 256, 20, CYAN);
+    for (int i = 0; i < 3; i++)
+        gfxRound((frameCount / (3 + i) + i * 110) % 330 - 70, 40 + i * 46, 70, 30, COLOR(218, 240, 253));
+    gfxRect(0, 0, 256, 19, CYAN);
+    gfxRect(0, 19, 256, 1, SHADOW);
     gfxText(6, 5, "GNShop", WHITE, 60);
+    if (local)
+    {
+        snprintf(text, sizeof(text), "%02d:%02d", local->tm_hour % 24, local->tm_min % 60);
+        gfxText(198, 5, text, WHITE, 30);
+    }
+    gfxRect(232, 6, 18, 9, WHITE);
+    gfxRect(250, 8, 2, 5, WHITE);
+    gfxRect(233, 7, 16, 7, CYAN);
+    gfxRect(234, 8, level > 15 ? 14 : level * 14 / 15, 5, battery & PM_BATT_CHARGING ? AMBER : level <= 3 ? CORAL : WHITE);
+    if (netOnline())
+        for (int i = 0; i < 3; i++)
+            gfxRect(180 + i * 5, 12 - i * 3, 3, 3 + i * 3, WHITE);
+}
+
+static void feature(const Game *game, const char *title, const char *file, bool last)
+{
+    char text[64];
+    gfxCard(6, 26, 244, 160, WHITE);
+    picture(12, 32, 128, 96, game ? artCover(game->id) : NULL);
+    if (!game)
+        picture(60, 64, 32, 32, artIcon(NULL, file));
+    int line = gfxWrap(146, 32, title, INK, 100, 4);
+    if (game)
+    {
+        gfxText(146, 36 + line * 11, game->author, GRAY, 100);
+        snprintf(text, sizeof(text), "v%s", game->version);
+        gfxText(146, 47 + line * 11, text, BLUE, 100);
+    }
+    if (last)
+        gfxText(146, 114, tr(STR_LAST_PLAYED), GREEN, 100);
+    gfxWrap(12, 134, game ? game->description : file, INK, 232, 4);
 }
 
 static void drawTop(void)
 {
+    gfxTarget(SCREEN_TOP);
+    drawBar();
+    gfxOffset(animation * animation / 5);
     if (view == VIEW_HOME || view == VIEW_LIBRARY)
     {
-        drawHeader();
-        if (view == VIEW_LIBRARY && librarySelected < libraryCount)
-        {
-            LibraryEntry *item = &library[librarySelected];
-            gfxCard(12, 50, 232, 90, WHITE);
-            gfxWrap(20, 62, item->title, INK, 216, 3);
-            gfxText(20, 104, item->file, GRAY, 216);
-            if (item->lastPlayed)
-                gfxText(20, 118, tr(STR_LAST_PLAYED), GREEN, 216);
-        }
+        int index = view == VIEW_HOME ? 0 : librarySelected;
+        if (index < libraryCount && (view == VIEW_LIBRARY || library[0].lastPlayed))
+            feature(gameForFile(library[index].file), library[index].title, library[index].file, library[index].lastPlayed);
         return;
     }
     char text[64], size[24];
@@ -163,20 +210,16 @@ static void drawTop(void)
     int updates = 0;
     for (int i = 0; i < gameCount; i++)
         updates += games[i].state == GAME_UPDATE;
-    gfxTarget(SCREEN_TOP);
-    gfxRect(0, 0, 256, 192, SKY);
-    gfxRect(0, 0, 256, 20, CYAN);
-    gfxText(6, 5, "GNShop", WHITE, 60);
-    for (int i = 0; i < 3; i++)
-        gfxRect(58 + i * 5, 12 - i * 3, 3, 3 + i * 3, netOnline() ? WHITE : GRAY);
+    gfxOffset(0);
     snprintf(text, sizeof(text), "Updates: %d", updates);
-    gfxText(84, 5, text, WHITE, 90);
+    gfxText(48, 5, text, WHITE, 66);
     formatSize(size, sizeof(size), freeBytes);
-    gfxText(250 - gfxTextWidth(size), 5, size, WHITE, 80);
+    gfxText(118, 5, size, WHITE, 60);
+    gfxOffset(animation * animation / 5);
     if (!game)
         return;
     gfxCard(6, 26, 244, 160, WHITE);
-    image(12, 32, 128, 96, "covers", game->id);
+    picture(12, 32, 128, 96, artCover(game->id));
     int line = gfxWrap(146, 32, game->name, INK, 100, 3);
     gfxText(146, 36 + line * 11, game->author, GRAY, 100);
     if (game->state == GAME_UPDATE)
@@ -282,23 +325,36 @@ static void drawBottom(void)
     int count = buttons(list);
     Game *game = current();
     gfxTarget(SCREEN_BOTTOM);
+    gfxOffset(0);
     gfxRect(0, 0, 256, 192, SKY);
+    gfxOffset(animation * animation / 5);
     for (int i = 0; i < count; i++)
     {
         Button *button = &list[i];
         if (view != VIEW_LIST && i == focus)
-            gfxRect(button->x - 3, button->y - 3, button->width + 6, button->height + 6, INK);
-        gfxCard(button->x, button->y, button->width, button->height, button->color);
+            gfxRound(button->x - 3, button->y - 3, button->width + 6, button->height + 6, pulse());
+        touchPosition held = { 0 };
+        bool touching = keysHeld() & KEY_TOUCH;
+        if (touching)
+            touchRead(&held);
+        if (touching && held.px >= button->x && held.px < button->x + button->width && held.py >= button->y && held.py < button->y + button->height)
+            gfxRound(button->x + 1, button->y + 2, button->width, button->height, button->color);
+        else
+            gfxCard(button->x, button->y, button->width, button->height, button->color);
         gfxText(button->x + (button->width - gfxTextWidth(button->label)) / 2, button->y + button->height / 2 - 5, button->label, WHITE, button->width);
     }
     if (view == VIEW_LIST)
     {
-        for (int row = 0; row < ROWS && scroll + row < visibleCount; row++)
+        listPixels = glide(listPixels, scroll * ROW_HEIGHT);
+        gfxClip(LIST_TOP - 2, LIST_TOP + ROWS * ROW_HEIGHT);
+        for (int index = listPixels / ROW_HEIGHT; index <= listPixels / ROW_HEIGHT + ROWS && index < visibleCount; index++)
         {
-            Game *item = &games[visible[scroll + row]];
-            int y = LIST_TOP + row * ROW_HEIGHT;
-            gfxCard(4, y, 240, 32, scroll + row == selected ? COLOR(190, 232, 255) : WHITE);
-            image(6, y, 32, 32, "icons", item->id);
+            Game *item = &games[visible[index]];
+            int y = LIST_TOP + index * ROW_HEIGHT - listPixels;
+            if (index == selected)
+                gfxRound(2, y - 2, 244, 36, pulse());
+            gfxCard(4, y, 240, 32, index == selected ? COLOR(218, 242, 255) : WHITE);
+            picture(6, y, 32, 32, artIcon(item->id, item->file));
             gfxText(44, y + 5, item->name, INK, 192);
             char size[24], text[48];
             formatSize(size, sizeof(size), item->size);
@@ -306,6 +362,7 @@ static void drawBottom(void)
             gfxText(44, y + 18, text, GRAY, 110);
             badge(160, y + 16, item);
         }
+        gfxClip(0, 192);
         if (!visibleCount)
             gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
         if (visibleCount > ROWS)
@@ -335,12 +392,19 @@ static void drawBottom(void)
     }
     else if (view == VIEW_LIBRARY)
     {
-        for (int row = 0; row < 5 && libraryScroll + row < libraryCount; row++)
+        libraryPixels = glide(libraryPixels, libraryScroll * 32);
+        gfxClip(2, 168);
+        for (int index = libraryPixels / 32; index <= libraryPixels / 32 + 5 && index < libraryCount; index++)
         {
-            int index = libraryScroll + row;
-            gfxCard(6, 6 + row * 32, 242, 27, index == librarySelected ? COLOR(190, 232, 255) : WHITE);
-            gfxText(14, 14 + row * 32, library[index].title, library[index].lastPlayed ? GREEN : INK, 226);
+            const Game *game = gameForFile(library[index].file);
+            int y = 6 + index * 32 - libraryPixels;
+            if (index == librarySelected)
+                gfxRound(4, y - 2, 246, 31, pulse());
+            gfxCard(6, y, 242, 27, index == librarySelected ? COLOR(218, 242, 255) : WHITE);
+            picture(10, y - 2, 32, 32, artIcon(game ? game->id : NULL, library[index].file));
+            gfxText(48, y + 8, library[index].title, library[index].lastPlayed ? GREEN : INK, 192);
         }
+        gfxClip(0, 192);
         if (!libraryCount)
             gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
         gfxText(6, 178, tr(STR_LIBRARY_HINT), GRAY, 250);
@@ -353,13 +417,28 @@ static void drawBottom(void)
         gfxWrap(12, 24, tr(errorText(lastError)), CORAL, 232, 6);
     if (messageFrames > 0 || !isDSiMode())
     {
-        gfxRect(0, 176, 256, 16, INK);
+        gfxOffset(0);
+        gfxRound(2, 175, 252, 16, INK);
         gfxText(4, 179, tr(messageFrames > 0 ? message : STR_NOT_DSI), WHITE, 250);
     }
 }
 
+static void render(void)
+{
+    artFrame();
+    setBrightness(3, -animation / 2);
+    drawTop();
+    drawBottom();
+    gfxPresent();
+    if (animation > 0)
+        animation--;
+}
+
 static void changeView(View next)
 {
+    if (next != view && next != VIEW_BUSY)
+        sfxPlay(SFX_TRANSITION, settings.sound);
+    animation = next == VIEW_BUSY ? 0 : 12;
     view = next;
     focus = 0;
 }
@@ -380,21 +459,9 @@ static bool tick(void)
             if (point.px >= 28 && point.px < 228 && point.py >= 144 && point.py < 176)
                 cancelRequested = true;
         }
-        drawTop();
-        drawBottom();
-        gfxPresent();
+        render();
     }
     return !cancelRequested;
-}
-
-static void bootStep(const char *text)
-{
-    gfxTarget(SCREEN_TOP);
-    gfxRect(0, 0, 256, 192, SKY);
-    gfxText(12, 90, text, INK, 232);
-    gfxTarget(SCREEN_BOTTOM);
-    gfxRect(0, 0, 256, 192, SKY);
-    gfxPresent();
 }
 
 static void setTab(int next);
@@ -415,14 +482,13 @@ static void transfer(bool download)
     transferTotal = download ? game->size : 0;
     snprintf(transferName, sizeof(transferName), "%s", download ? game->name : "");
     changeView(VIEW_BUSY);
-    drawTop();
-    drawBottom();
-    gfxPresent();
+    render();
     lastError = download ? syncDownload(game, tick) : syncStore(tick);
     storageLoadCatalog();
     freeBytes = storageFreeBytes();
     filter();
-    beep(lastError == NET_OK ? 1320 : 220);
+    sfxPlay(lastError == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
+    artReset();
     changeView(download && lastError == NET_OK ? VIEW_DETAIL : VIEW_LIST);
     if (download && lastError == NET_OK)
     {
@@ -447,7 +513,10 @@ static void checkUpdate(bool manual)
     NetError error = updateCheck(&update, tick);
     changeView(VIEW_LIST);
     if (error == NET_OK && update.build > APP_BUILD && APP_BUILD > 0)
+    {
         changeView(VIEW_UPDATE);
+        sfxPlay(SFX_DONE, settings.sound);
+    }
     else if (manual && error == NET_OK)
         notify(STR_UP_TO_DATE);
     else if (error != NET_OK)
@@ -492,7 +561,7 @@ static void setTab(int next)
 static void restoreServices(void)
 {
     irqSet(IRQ_VBLANK, vblank);
-    soundEnable();
+    sfxInit();
 }
 
 static void play(const char *file)
@@ -524,7 +593,7 @@ static void openStore(void)
 
 static void run(Action action)
 {
-    beep(action <= ACT_TAB_UPDATES ? 880 : 660);
+    sfxPlay(action == ACT_BACK ? SFX_BACK : SFX_CONFIRM, settings.sound);
     switch (action)
     {
         case ACT_TAB_ALL:
@@ -537,7 +606,7 @@ static void run(Action action)
             break;
         case ACT_LIBRARY:
             libraryScan();
-            librarySelected = libraryScroll = 0;
+            librarySelected = libraryScroll = libraryPixels = 0;
             changeView(VIEW_LIBRARY);
             break;
         case ACT_STORE:
@@ -597,6 +666,7 @@ static void run(Action action)
             break;
         case ACT_CLEAR:
             storageClearCache();
+            artReset();
             notify(STR_CACHE_CLEARED);
             break;
     }
@@ -606,6 +676,7 @@ static void moveSelection(int step)
 {
     if (!visibleCount)
         return;
+    sfxPlay(SFX_MOVE, settings.sound);
     selected = (selected + step + visibleCount) % visibleCount;
     if (selected < scroll)
         scroll = selected;
@@ -645,29 +716,28 @@ int main(int argc, char **argv)
 
     selfPath = argc > 0 && argv ? argv[0] : NULL;
     defaultExceptionHandler();
-    gfxInit();
-    bootStep("1/3 SD");
     sdReady = storageInit();
     swiWaitForVBlank();
     scanKeys();
     if (sdReady && (keysHeld() & KEY_SELECT))
-        launchTwilight();
+        libraryLaunch(TWILIGHT_PATH);
+    gfxInit();
     if (sdReady)
         storageLoadSettings();
     i18nSetLanguage(settings.language);
-    bootStep("2/3 Audio");
     irqSet(IRQ_VBLANK, vblank);
-    soundEnable();
+    sfxInit();
     if (sdReady)
+    {
         storageLoadCatalog();
+        libraryScan();
+    }
     keysSetRepeat(20, 5);
     changeView(VIEW_HOME);
 
     while (pmMainLoop())
     {
-        drawTop();
-        drawBottom();
-        gfxPresent();
+        render();
         if (messageFrames > 0)
             messageFrames--;
 
@@ -711,6 +781,8 @@ int main(int argc, char **argv)
         {
             if (libraryCount && (repeat & (KEY_UP | KEY_DOWN)))
                 librarySelected = (librarySelected + (repeat & KEY_UP ? libraryCount - 1 : 1)) % libraryCount;
+            if (libraryCount && (repeat & (KEY_UP | KEY_DOWN)))
+                sfxPlay(SFX_MOVE, settings.sound);
             if (librarySelected < libraryScroll)
                 libraryScroll = librarySelected;
             if (librarySelected >= libraryScroll + 5)
@@ -743,6 +815,8 @@ int main(int argc, char **argv)
         {
             Button list[5];
             int count = buttons(list);
+            if (down & (KEY_UP | KEY_DOWN))
+                sfxPlay(SFX_MOVE, settings.sound);
             if (down & KEY_UP)
                 focus = (focus + count - 1) % count;
             if (down & KEY_DOWN)

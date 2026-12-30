@@ -9,6 +9,7 @@
 
 #include "library.h"
 #include "net.h"
+#include "sfx.h"
 #include "nds_loader_arm9.h"
 #include "storage.h"
 
@@ -73,7 +74,8 @@ bool libraryLaunch(const char *path)
         }
     }
     netShutdown();
-    soundDisable();
+    sfxShutdown();
+    setBrightness(3, 0);
     irqSet(IRQ_VBLANK, NULL);
     const char *arguments[] = { path };
     runNdsFile(path, 1, arguments);

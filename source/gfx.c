@@ -25,24 +25,53 @@ void gfxTarget(Screen screen)
     target = buffers[screen];
 }
 
-void gfxRect(int x, int y, int width, int height, u16 color)
+static int offset, clipTop, clipBottom = SCREEN_HEIGHT;
+
+void gfxOffset(int x)
 {
-    for (int row = y < 0 ? 0 : y; row < y + height && row < SCREEN_HEIGHT; row++)
-        for (int column = x < 0 ? 0 : x; column < x + width && column < SCREEN_WIDTH; column++)
-            target[row * SCREEN_WIDTH + column] = color;
+    offset = x;
 }
 
-static void rounded(int x, int y, int width, int height, u16 color)
+void gfxClip(int top, int bottom)
 {
-    gfxRect(x + 2, y, width - 4, height, color);
-    gfxRect(x + 1, y + 1, width - 2, height - 2, color);
-    gfxRect(x, y + 2, width, height - 4, color);
+    clipTop = top;
+    clipBottom = bottom;
+}
+
+void gfxRect(int x, int y, int width, int height, u16 color)
+{
+    int left = x + offset < 0 ? 0 : x + offset;
+    int right = x + offset + width > SCREEN_WIDTH ? SCREEN_WIDTH : x + offset + width;
+    int bottom = y + height > clipBottom ? clipBottom : y + height;
+    u32 pair = color | (u32)color << 16;
+    for (int row = y < clipTop ? clipTop : y; row < bottom; row++)
+    {
+        u16 *out = target + row * SCREEN_WIDTH + left;
+        int count = right - left;
+        if (count > 0 && ((uintptr_t)out & 2))
+            *out++ = color, count--;
+        for (; count >= 2; count -= 2, out += 2)
+            *(u32 *)out = pair;
+        if (count > 0)
+            *out = color;
+    }
+}
+
+void gfxRound(int x, int y, int width, int height, u16 color)
+{
+    static const int inset[4] = { 4, 2, 1, 1 };
+    for (int i = 0; i < 4; i++)
+    {
+        gfxRect(x + inset[i], y + i, width - 2 * inset[i], 1, color);
+        gfxRect(x + inset[i], y + height - 1 - i, width - 2 * inset[i], 1, color);
+    }
+    gfxRect(x, y + 4, width, height - 8, color);
 }
 
 void gfxCard(int x, int y, int width, int height, u16 color)
 {
-    rounded(x + 2, y + 2, width, height, SHADOW);
-    rounded(x, y, width, height, color);
+    gfxRound(x + 1, y + 2, width, height, SHADOW);
+    gfxRound(x, y, width, height, color);
 }
 
 void gfxImage(int x, int y, int width, int height, const u16 *pixels)
