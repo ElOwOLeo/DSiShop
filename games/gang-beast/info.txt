@@ -1,7 +1,7 @@
 id=gang-beast
 name=GangBeastDS
 author=ElOwOLeo
-version=2.2
-version_code=4
+version=2.3
+version_code=5
 file=gangbeast.nds
 description=Juego de luchas con físicas surrealistas multijugador online y local entre consolas con distintos modos, atuendos, trajes y mapas para divertirse.
