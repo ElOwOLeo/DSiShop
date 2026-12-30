@@ -1,4 +1,4 @@
-id=ClashDS
+id=clashds
 name=ClashDS
 author=ElOwOLeo
 version=1.0
