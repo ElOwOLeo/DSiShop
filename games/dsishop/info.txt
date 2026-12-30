@@ -1,7 +1,7 @@
 id=dsishop
 name=DSiShop
 author=ElOwOLeo
-version=1.0
-version_code=1
+version=2.0
+version_code=2
 file=dsshop.nds
 description=Tienda TST
