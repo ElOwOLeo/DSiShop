@@ -1,0 +1,7 @@
+id=minecraft
+name=CraftDSi
+author=ElOwOLeo
+version=1.0
+version_code=1
+file=craftdsi.nds
+description=NA
