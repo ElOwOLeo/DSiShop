@@ -1,0 +1,7 @@
+id=dsouls
+name=DSouls
+author=ElOwOLeo
+version=1.0
+version_code=1
+file=dsouls.nds
+description=NA
