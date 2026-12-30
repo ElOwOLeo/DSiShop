@@ -324,6 +324,16 @@ static bool tick(void)
     return !cancelRequested;
 }
 
+static void bootStep(const char *text)
+{
+    gfxTarget(SCREEN_TOP);
+    gfxRect(0, 0, 256, 192, SKY);
+    gfxText(12, 90, text, INK, 232);
+    gfxTarget(SCREEN_BOTTOM);
+    gfxRect(0, 0, 256, 192, SKY);
+    gfxPresent();
+}
+
 static void transfer(bool download)
 {
     Game *game = current();
@@ -337,6 +347,9 @@ static void transfer(bool download)
     startFrame = frameCount;
     transferred = 0;
     changeView(VIEW_BUSY);
+    drawTop();
+    drawBottom();
+    gfxPresent();
     lastError = download ? syncDownload(game, tick) : syncStore(tick);
     storageLoadCatalog();
     freeBytes = storageFreeBytes();
@@ -446,16 +459,21 @@ int main(int argc, char **argv)
     int startX = 0, startY = 0, startScroll = 0;
     bool dragging = false;
 
+    defaultExceptionHandler();
     gfxInit();
+    bootStep("1/3 SD");
     sdReady = storageInit();
     if (sdReady)
         storageLoadSettings();
     i18nSetLanguage(settings.language);
+    bootStep("2/3 Audio");
     irqSet(IRQ_VBLANK, vblank);
     soundEnable();
+    bootStep("3/3 Catalog");
     reload();
     keysSetRepeat(20, 5);
-    if (sdReady)
+    scanKeys();
+    if (sdReady && !(keysHeld() & KEY_B))
         transfer(false);
 
     while (1)
