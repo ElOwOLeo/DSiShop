@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh -c '/opt/wonderful/bin/wf-pacman -Syu --noconfirm && /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls && make SPECS=/opt/blocksds/core/sys/crts/dsi_arm9.specs'
+      - run: docker run --rm -v "$PWD":/work -w /work skylyrac/blocksds:slim-latest sh -c '/opt/wonderful/bin/wf-pacman -Syu --noconfirm && /opt/wonderful/bin/wf-pacman -S --noconfirm blocksds-mbedtls && make SPECS=/opt/wonderful/thirdparty/blocksds/core/sys/crts/dsi_arm9.specs'
       - uses: actions/upload-artifact@v4
         with:
           name: DSshop
