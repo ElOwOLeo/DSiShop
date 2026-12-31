@@ -37,6 +37,7 @@ static unsigned char input[16384];
 static size_t inputStart, inputEnd;
 static NetTick currentTick;
 static NetError failure;
+static int lastStatus;
 
 static bool waitStep(unsigned since, unsigned limit)
 {
@@ -226,11 +227,14 @@ static bool readBody(size_t length, NetSink sink, void *context)
     return true;
 }
 
-static bool sendRequest(const char *host, const char *path)
+static bool sendRequest(const char *host, const char *path, size_t offset)
 {
     static char request[2560];
+    char range[48] = "";
+    if (offset)
+        snprintf(range, sizeof(range), "Range: bytes=%lu-\r\n", (unsigned long)offset);
     int length = snprintf(request, sizeof(request),
-        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: GNShop/1.0 (Nintendo DSi)\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n\r\n", path, host);
+        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: GNShop/1.0 (Nintendo DSi)\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n%s\r\n", path, host, range);
     if (length >= (int)sizeof(request))
         return false;
     unsigned since = frameCount;
@@ -245,7 +249,7 @@ static bool sendRequest(const char *host, const char *path)
     return true;
 }
 
-static NetError request(char *url, size_t urlSize, NetSink sink, void *context, bool *redirected)
+static NetError request(char *url, size_t urlSize, size_t offset, NetSink sink, NetResponse response, void *context, bool *redirected)
 {
     static char line[2048], location[2048];
     char host[128];
@@ -266,20 +270,22 @@ static NetError request(char *url, size_t urlSize, NetSink sink, void *context, 
             if (error != NET_OK)
                 return error;
         }
-        if (sendRequest(host, slash) && readLine(line, sizeof(line)))
+        if (sendRequest(host, slash, offset) && readLine(line, sizeof(line)))
             break;
         if (!reused || failure == NET_CANCELLED)
             return failure ? failure : NET_CONNECT;
         reused = false;
     }
     int status = 0;
-    long length = -1;
+    long length = -1, rangeStart = -1;
     bool chunked = false, closing = false;
     sscanf(line, "HTTP/%*s %d", &status);
     while (readLine(line, sizeof(line)) && line[0])
     {
         if (!strncasecmp(line, "Content-Length:", 15))
             length = strtol(line + 15, NULL, 10);
+        else if (!strncasecmp(line, "Content-Range:", 14))
+            sscanf(line + 14, " bytes %ld-", &rangeStart);
         else if (!strncasecmp(line, "Transfer-Encoding:", 18) && strstr(line, "chunked"))
             chunked = true;
         else if (!strncasecmp(line, "Connection:", 11) && strstr(line, "close"))
@@ -289,6 +295,7 @@ static NetError request(char *url, size_t urlSize, NetSink sink, void *context, 
     }
     if (failure)
         return failure;
+    lastStatus = status;
     if (status == 301 || status == 302 || status == 307 || status == 308)
     {
         netClose();
@@ -299,8 +306,11 @@ static NetError request(char *url, size_t urlSize, NetSink sink, void *context, 
         *redirected = true;
         return NET_OK;
     }
-    if (status != 200)
+    bool partial = status == 206 && offset && rangeStart == (long)offset;
+    if (status != 200 && !partial)
         return NET_HTTP;
+    if (response && !response(status, context))
+        return NET_WRITE;
     if (chunked)
     {
         while (1)
@@ -325,15 +335,16 @@ static NetError request(char *url, size_t urlSize, NetSink sink, void *context, 
     return failure;
 }
 
-NetError netGet(const char *url, NetSink sink, void *context, NetTick tick)
+NetError netGetFrom(const char *url, size_t offset, NetSink sink, NetResponse response, void *context, NetTick tick)
 {
     static char target[2048];
     snprintf(target, sizeof(target), "%s", url);
     currentTick = tick;
+    lastStatus = 0;
     for (int hop = 0; hop < 5; hop++)
     {
         bool redirected = false;
-        NetError error = request(target, sizeof(target), sink, context, &redirected);
+        NetError error = request(target, sizeof(target), offset, sink, response, context, &redirected);
         if (error != NET_OK)
         {
             netClose();
@@ -343,6 +354,28 @@ NetError netGet(const char *url, NetSink sink, void *context, NetTick tick)
             return NET_OK;
     }
     return NET_HTTP;
+}
+
+NetError netGet(const char *url, NetSink sink, void *context, NetTick tick)
+{
+    return netGetFrom(url, 0, sink, NULL, context, tick);
+}
+
+int netStatus(void)
+{
+    return lastStatus;
+}
+
+bool netWait(unsigned frames, NetTick tick)
+{
+    unsigned since = frameCount;
+    while (frameCount - since < frames)
+    {
+        if (tick && !tick())
+            return false;
+        swiWaitForVBlank();
+    }
+    return true;
 }
 
 bool netOnline(void)

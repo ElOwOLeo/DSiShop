@@ -11,14 +11,16 @@
 #include "gift.h"
 #include "sfx.h"
 #include "i18n.h"
+#include "lan.h"
+#include "maint.h"
 #include "library.h"
 #include "storage.h"
 #include "sync.h"
 #include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -46,6 +48,15 @@ static char transferName[64];
 static bool downloading, cancelRequested;
 static NetError lastError;
 static unsigned startFrame, drawnFrame;
+static StringId busyTitle;
+static bool receiving, canRollback;
+static int toolGame = -1;
+static char toolFile[64], lanText[32];
+static View toolReturn;
+static Action saveChoice;
+static SavePaths saves;
+static Usage usage;
+static LanFile received;
 
 static void notify(StringId id)
 {
@@ -279,12 +290,19 @@ static int buttons(Button *out)
     {
         int y = 50;
         if (game->state != GAME_NOT_INSTALLED)
-            out[count++] = (Button){ 28, y, 200, 26, tr(STR_PLAY), GREEN, ACT_PLAY }, y += 30;
+            out[count++] = (Button){ 28, y, 200, 24, tr(STR_PLAY), GREEN, ACT_PLAY }, y += 27;
         if (game->state != GAME_INSTALLED)
-            out[count++] = (Button){ 28, y, 200, 26, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY }, y += 30;
+            out[count++] = (Button){ 28, y, 200, 24, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY }, y += 27;
         if (game->state != GAME_NOT_INSTALLED)
-            out[count++] = (Button){ 28, y, 200, 26, tr(STR_DELETE), CORAL, ACT_DELETE }, y += 30;
-        out[count++] = (Button){ 28, y, 200, 26, tr(STR_BACK), GRAY, ACT_BACK };
+        {
+            bool verifiable = game->state == GAME_INSTALLED;
+            out[count++] = (Button){ 28, y, verifiable ? 98 : 200, 24, tr(STR_MANAGE_SAVE), AMBER, ACT_SAVES };
+            if (verifiable)
+                out[count++] = (Button){ 130, y, 98, 24, tr(STR_VERIFY), BLUE, ACT_VERIFY };
+            y += 27;
+            out[count++] = (Button){ 28, y, 200, 24, tr(STR_DELETE), CORAL, ACT_DELETE }, y += 27;
+        }
+        out[count++] = (Button){ 28, y, 200, 24, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_HOME)
     {
@@ -311,7 +329,8 @@ static int buttons(Button *out)
         out[count++] = (Button){ 132, 62, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
         out[count++] = (Button){ 12, 100, 112, 28, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
         out[count++] = (Button){ 132, 100, 112, 28, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
-        out[count++] = (Button){ 12, 134, 232, 28, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
+        out[count++] = (Button){ 12, 134, 140, 28, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
+        out[count++] = (Button){ 156, 134, 88, 28, tr(STR_UTILITIES), BLUE, ACT_UTILS };
         out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_UPDATE)
@@ -334,15 +353,56 @@ static int buttons(Button *out)
     else if (view == VIEW_SHEET)
     {
         bool installed = sheetFile[0] != '\0';
-        out[count++] = (Button){ 12, 160, installed ? 112 : 232, 28, tr(STR_BACK), GRAY, ACT_BACK };
+        out[count++] = (Button){ 4, 160, installed ? 59 : 248, 28, tr(STR_BACK), GRAY, ACT_BACK };
         if (installed)
-            out[count++] = (Button){ 132, 160, 112, 28, tr(STR_DELETE), CORAL, ACT_REMOVE };
+        {
+            out[count++] = (Button){ 67, 160, 59, 28, tr(STR_MANAGE_SAVE), AMBER, ACT_SAVES };
+            if (sheetGame >= 0 && games[sheetGame].state == GAME_INSTALLED)
+                out[count++] = (Button){ 130, 160, 59, 28, tr(STR_VERIFY), BLUE, ACT_VERIFY };
+            out[count++] = (Button){ 193, 160, 59, 28, tr(STR_DELETE), CORAL, ACT_REMOVE };
+        }
     }
     else if (view == VIEW_ERASE)
     {
         out[count++] = (Button){ 28, 60, 200, 30, tr(STR_CANCEL), GRAY, ACT_BACK };
         out[count++] = (Button){ 28, 100, 200, 30, tr(STR_KEEP_SAVE), AMBER, ACT_KEEP_SAVE };
         out[count++] = (Button){ 28, 140, 200, 30, tr(STR_ERASE_SAVE), CORAL, ACT_ERASE_SAVE };
+    }
+    else if (view == VIEW_UTILS)
+    {
+        out[count++] = (Button){ 28, 40, 200, 30, tr(STR_LAN), GREEN, ACT_RECEIVE };
+        out[count++] = (Button){ 28, 80, 200, 30, tr(STR_STORAGE), BLUE, ACT_STORAGE };
+        if (canRollback)
+            out[count++] = (Button){ 28, 120, 200, 30, tr(STR_ROLLBACK), AMBER, ACT_ROLLBACK };
+        out[count++] = (Button){ 28, 160, 200, 28, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SAVES)
+    {
+        if (saves.hasSave)
+            out[count++] = (Button){ 28, 76, 200, 26, tr(STR_BACKUP), GREEN, ACT_SAVE_BACKUP };
+        if (saves.hasBackup)
+        {
+            out[count++] = (Button){ 28, 106, 200, 26, tr(STR_RESTORE), AMBER, ACT_SAVE_RESTORE };
+            out[count++] = (Button){ 28, 136, 200, 26, tr(STR_DROP_BACKUP), CORAL, ACT_SAVE_DROP };
+        }
+        out[count++] = (Button){ 28, 166, 200, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SAVES_CONFIRM || view == VIEW_ROLLBACK || view == VIEW_REPAIR)
+    {
+        Action accept = view == VIEW_ROLLBACK ? ACT_ROLLBACK_CONFIRM : view == VIEW_REPAIR ? ACT_REPAIR : ACT_SAVE_CONFIRM;
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_CANCEL), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(view == VIEW_REPAIR ? STR_REPAIR : STR_CONTINUE), AMBER, accept };
+    }
+    else if (view == VIEW_STORAGE)
+    {
+        out[count++] = (Button){ 28, 118, 200, 30, tr(STR_CLEAR_IMAGES), AMBER, ACT_CLEAR };
+        out[count++] = (Button){ 28, 156, 200, 30, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_RECEIVED)
+    {
+        if (received.isRom)
+            out[count++] = (Button){ 28, 102, 200, 32, tr(STR_PLAY_NOW), GREEN, ACT_PLAY_RECEIVED };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_ERROR)
     {
@@ -361,13 +421,20 @@ static StringId errorText(NetError error)
 
 static void drawProgress(void)
 {
-    gfxText(12, 12, tr(downloading ? STR_DOWNLOADING : STR_SYNCING), INK, 232);
-    if (!downloading || !transferTotal)
+    gfxText(12, 12, tr(busyTitle), INK, 232);
+    if (!transferTotal)
+    {
+        if (receiving && lanText[0])
+        {
+            gfxBold(12, 86, lanText, INK, 232);
+            gfxText(12, 102, tr(STR_LAN_WAIT), GRAY, 232);
+        }
         return;
+    }
     char text[80], done[24], total[24];
     unsigned percent = (uint64_t)transferred * 100 / transferTotal;
-    unsigned frames = frameCount - startFrame;
-    gfxWrap(12, 30, transferName, INK, 232, 2);
+    unsigned frames = frameCount - (receiving ? received.started : startFrame);
+    gfxWrap(12, 30, receiving ? received.name : transferName, INK, 232, 2);
     gfxRect(12, 62, 232, 16, SHADOW);
     gfxRect(12, 62, percent * 232 / 100, 16, BLUE);
     formatSize(done, sizeof(done), transferred);
@@ -650,7 +717,7 @@ static void drawBottom(void)
     else if (view == VIEW_BUSY)
     {
         drawProgress();
-        waitDraw(downloading && transferTotal ? (int)((uint64_t)transferred * 100 / transferTotal) : -1);
+        waitDraw(transferTotal ? (int)((uint64_t)transferred * 100 / transferTotal) : receiving ? 0 : -1);
     }
     else if (view == VIEW_SHEET)
     {
@@ -679,6 +746,38 @@ static void drawBottom(void)
     }
     else if (view == VIEW_BATTERY)
         gfxWrap(12, 40, tr(STR_LOW_BATTERY), CORAL, 232, 3);
+    else if (view == VIEW_UTILS)
+        gfxBold(12, 14, tr(STR_UTILITIES), INK, 232);
+    else if (view == VIEW_SAVES)
+    {
+        gfxWrap(12, 8, saves.save + 4, INK, 232, 3);
+        gfxText(12, 46, tr(saves.hasSave ? STR_HAS_SAVE : STR_NO_SAVE), GRAY, 232);
+        gfxText(12, 60, tr(saves.hasBackup ? STR_HAS_BACKUP : STR_NO_BACKUP), GRAY, 232);
+    }
+    else if (view == VIEW_SAVES_CONFIRM)
+        gfxWrap(12, 30, tr(saveChoice == ACT_SAVE_RESTORE ? STR_ASK_RESTORE : STR_ASK_DROP), CORAL, 232, 4);
+    else if (view == VIEW_ROLLBACK)
+        gfxWrap(12, 30, tr(STR_ASK_ROLLBACK), CORAL, 232, 4);
+    else if (view == VIEW_REPAIR)
+        gfxWrap(12, 30, tr(STR_DAMAGED), CORAL, 232, 4);
+    else if (view == VIEW_STORAGE)
+    {
+        const StringId labels[3] = { STR_USE_GAMES, STR_USE_SAVES, STR_USE_CACHE };
+        const uint64_t sizes[3] = { usage.games, usage.saves, usage.cache };
+        gfxBold(12, 14, tr(STR_STORAGE), INK, 232);
+        for (int i = 0; i < 3; i++)
+        {
+            char size[24];
+            formatSize(size, sizeof(size), sizes[i]);
+            gfxText(12, 40 + i * 22, tr(labels[i]), INK, 150);
+            gfxText(180, 40 + i * 22, size, BLUE, 70);
+        }
+    }
+    else if (view == VIEW_RECEIVED)
+    {
+        gfxBold(12, 14, tr(STR_RECEIVED), INK, 232);
+        gfxWrap(12, 36, received.path, GRAY, 232, 4);
+    }
     else if (view == VIEW_ERROR)
         gfxWrap(12, 24, tr(errorText(lastError)), CORAL, 232, 6);
     if (messageFrames > 0 || !isDSiMode())
@@ -738,7 +837,7 @@ static void changeView(View next)
 
 static bool tick(void)
 {
-    if (frameCount - drawnFrame >= (downloading ? 2 : 1))
+    if (frameCount - drawnFrame >= (transferTotal ? 2 : 1))
     {
         drawnFrame = frameCount;
         scanKeys();
@@ -770,6 +869,8 @@ static void transfer(bool download)
         return;
     }
     downloading = download;
+    receiving = false;
+    busyTitle = download ? STR_DOWNLOADING : STR_SYNCING;
     cancelRequested = false;
     startFrame = frameCount;
     transferred = 0;
@@ -803,7 +904,9 @@ static void transfer(bool download)
 
 static void checkUpdate(bool manual)
 {
-    downloading = cancelRequested = false;
+    downloading = cancelRequested = receiving = false;
+    busyTitle = STR_SYNCING;
+    transferTotal = 0;
     changeView(VIEW_BUSY);
     NetError error = updateCheck(&update, tick);
     changeView(VIEW_LIST);
@@ -828,6 +931,8 @@ static void installUpdate(void)
         return;
     }
     downloading = true;
+    receiving = false;
+    busyTitle = STR_DOWNLOADING;
     cancelRequested = false;
     startFrame = frameCount;
     transferred = 0;
@@ -887,10 +992,94 @@ static void openStore(void)
         checkUpdate(false);
 }
 
+static void selectTool(void)
+{
+    if (view == VIEW_SHEET)
+    {
+        toolGame = sheetGame;
+        snprintf(toolFile, sizeof(toolFile), "%s", sheetFile);
+    }
+    else if (current())
+    {
+        toolGame = (int)(current() - games);
+        snprintf(toolFile, sizeof(toolFile), "%s", current()->file);
+    }
+    toolReturn = view;
+}
+
+static void verify(void)
+{
+    const Game *game = &games[toolGame];
+    if (!game->sha256[0])
+    {
+        notify(STR_NO_HASH);
+        return;
+    }
+    downloading = cancelRequested = receiving = false;
+    busyTitle = STR_VERIFYING;
+    startFrame = frameCount;
+    transferred = 0;
+    transferTotal = game->size;
+    snprintf(transferName, sizeof(transferName), "%s", game->name);
+    changeView(VIEW_BUSY);
+    NetError error = verifyRom(game->file, game->size, game->sha256, tick);
+    sfxPlay(error == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
+    changeView(error == NET_OK || error == NET_CANCELLED ? toolReturn : VIEW_REPAIR);
+    if (error == NET_OK)
+        notify(STR_VERIFIED);
+    else if (error == NET_CANCELLED)
+        notify(STR_CANCELLED);
+}
+
+static void openUtilities(void)
+{
+    canRollback = sdReady && rollbackAvailable();
+    changeView(VIEW_UTILS);
+}
+
+static void receive(void)
+{
+    if (!sdReady)
+    {
+        notify(STR_NO_SD);
+        return;
+    }
+    downloading = cancelRequested = false;
+    receiving = true;
+    busyTitle = STR_LAN;
+    transferred = transferTotal = 0;
+    lanText[0] = '\0';
+    received.name[0] = '\0';
+    changeView(VIEW_BUSY);
+    netClose();
+    NetError error = netStart(tick);
+    if (error == NET_OK)
+    {
+        char address[16];
+        lanAddress(address, sizeof(address));
+        snprintf(lanText, sizeof(lanText), "%s:%d", address, LAN_PORT);
+        error = lanReceive(&received, &transferTotal, tick);
+    }
+    storageLoadCatalog();
+    libraryScan();
+    filter();
+    librarySelected = libraryScroll = 0;
+    freeBytes = storageFreeBytes();
+    artReset();
+    sfxPlay(error == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
+    if (error == NET_OK)
+        changeView(VIEW_RECEIVED);
+    else
+    {
+        openUtilities();
+        notify(errorText(error));
+    }
+}
+
 static void run(Action action)
 {
     sfxPlay(action == ACT_BACK ? SFX_BACK : SFX_CONFIRM, settings.sound);
-    bool writes = action == ACT_PRIMARY || action == ACT_INSTALL || (action == ACT_RETRY && downloading);
+    bool writes = action == ACT_PRIMARY || action == ACT_INSTALL || (action == ACT_RETRY && downloading) || action == ACT_ROLLBACK_CONFIRM || action == ACT_RECEIVE;
     if (writes && !batteryAccepted && batteryLow())
     {
         pendingAction = action;
@@ -904,6 +1093,66 @@ static void run(Action action)
         case ACT_TAB_INSTALLED:
         case ACT_TAB_UPDATES:
             setTab(action - ACT_TAB_ALL);
+            break;
+        case ACT_UTILS:
+            openUtilities();
+            break;
+        case ACT_SAVES:
+            selectTool();
+            savesFind(toolFile, &saves);
+            changeView(VIEW_SAVES);
+            break;
+        case ACT_SAVE_BACKUP:
+            notify(savesBackup(&saves) ? STR_DONE : STR_WRITE_ERROR);
+            savesFind(toolFile, &saves);
+            focus = 0;
+            break;
+        case ACT_SAVE_RESTORE:
+        case ACT_SAVE_DROP:
+            saveChoice = action;
+            changeView(VIEW_SAVES_CONFIRM);
+            break;
+        case ACT_SAVE_CONFIRM:
+        {
+            bool ok = saveChoice == ACT_SAVE_RESTORE ? savesRestore(&saves) : remove(saves.backup) == 0;
+            savesFind(toolFile, &saves);
+            changeView(VIEW_SAVES);
+            notify(ok ? STR_DONE : STR_WRITE_ERROR);
+            break;
+        }
+        case ACT_VERIFY:
+            selectTool();
+            if (toolGame >= 0)
+                verify();
+            break;
+        case ACT_REPAIR:
+            setTab(0);
+            for (int i = 0; i < visibleCount; i++)
+                if (visible[i] == toolGame)
+                    selected = i;
+            scroll = selected < ROWS ? 0 : selected - ROWS + 1;
+            changeView(VIEW_DETAIL);
+            run(ACT_PRIMARY);
+            break;
+        case ACT_ROLLBACK:
+            changeView(VIEW_ROLLBACK);
+            break;
+        case ACT_ROLLBACK_CONFIRM:
+        {
+            bool ok = rollbackApply();
+            openUtilities();
+            notify(ok ? STR_ROLLED_BACK : STR_WRITE_ERROR);
+            break;
+        }
+        case ACT_STORAGE:
+            usageMeasure(&usage);
+            changeView(VIEW_STORAGE);
+            break;
+        case ACT_RECEIVE:
+            receive();
+            break;
+        case ACT_PLAY_RECEIVED:
+            play(received.name);
             break;
         case ACT_FORCE:
             changeView(batteryReturn);
@@ -987,6 +1236,14 @@ static void run(Action action)
         case ACT_BACK:
             if (view == VIEW_BATTERY)
                 changeView(batteryReturn);
+            else if (view == VIEW_UTILS)
+                changeView(VIEW_SETTINGS);
+            else if (view == VIEW_SAVES || view == VIEW_REPAIR)
+                changeView(toolReturn);
+            else if (view == VIEW_SAVES_CONFIRM)
+                changeView(VIEW_SAVES);
+            else if (view == VIEW_ROLLBACK || view == VIEW_STORAGE || view == VIEW_RECEIVED)
+                openUtilities();
             else if (view == VIEW_SHEET)
                 changeView(sheetReturn);
             else if (view == VIEW_ERASE)
@@ -1025,6 +1282,7 @@ static void run(Action action)
         case ACT_CLEAR:
             storageClearCache();
             artReset();
+            usageMeasure(&usage);
             notify(STR_CACHE_CLEARED);
             break;
     }

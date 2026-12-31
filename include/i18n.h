@@ -37,6 +37,34 @@
     X(OPEN_GIFT, "¡Toca el regalo o pulsa A!", "Tap the gift or press A!") \
     X(PLAY_NOW, "Jugar ahora", "Play now") X(CONTINUE, "Continuar", "Continue") \
     X(LOW_BATTERY, "Batería baja, ¿continuar igual?", "Low battery, continue anyway?") \
+    X(MANAGE_SAVE, "Partida", "Save") \
+    X(VERIFY, "Verificar", "Verify") \
+    X(REPAIR, "Reparar", "Repair") \
+    X(UTILITIES, "Utilidades", "Tools") \
+    X(BACKUP, "Crear respaldo", "Create backup") \
+    X(RESTORE, "Restaurar respaldo", "Restore backup") \
+    X(DROP_BACKUP, "Borrar respaldo", "Delete backup") \
+    X(ASK_RESTORE, "¿Reemplazar la partida actual con el respaldo?", "Replace the current save with the backup?") \
+    X(ASK_DROP, "¿Borrar el respaldo?", "Delete the backup?") \
+    X(HAS_SAVE, "Partida encontrada", "Save found") \
+    X(NO_SAVE, "No hay partida", "No save file") \
+    X(HAS_BACKUP, "Respaldo disponible", "Backup available") \
+    X(NO_BACKUP, "Sin respaldo", "No backup") \
+    X(VERIFYING, "Verificando...", "Verifying...") \
+    X(VERIFIED, "Archivo verificado", "File verified") \
+    X(DAMAGED, "El archivo no coincide o no se pudo leer. ¿Descargarlo de nuevo?", "The file does not match or cannot be read. Download it again?") \
+    X(NO_HASH, "El catálogo no trae SHA-256", "The catalog has no SHA-256") \
+    X(ROLLBACK, "Restaurar versión anterior", "Restore previous version") \
+    X(ASK_ROLLBACK, "Se reemplazará sd:/boot.nds por el respaldo. ¿Continuar?", "sd:/boot.nds will be replaced by the backup. Continue?") \
+    X(ROLLED_BACK, "Restaurada: reinicia", "Restored: restart") \
+    X(STORAGE, "Almacenamiento", "Storage") \
+    X(USE_GAMES, "Juegos", "Games") \
+    X(USE_SAVES, "Partidas", "Saves") \
+    X(USE_CACHE, "Caché de imágenes", "Image cache") \
+    X(CLEAR_IMAGES, "Limpiar caché de imágenes", "Clear image cache") \
+    X(LAN, "Receptor LAN", "LAN receiver") \
+    X(LAN_WAIT, "Esperando envío...", "Waiting for a file...") \
+    X(RECEIVED, "Archivo recibido", "File received") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \

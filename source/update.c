@@ -76,15 +76,15 @@ NetError updateInstall(const UpdateInfo *info, const char *target, NetTick tick)
 {
     char part[256];
     snprintf(part, sizeof(part), "%s.part", target);
-    if (storageFreeBytes() < 2ULL * info->size + MARGIN)
+    uint32_t existing = syncFileSize(part);
+    if (existing > info->size)
+        existing = 0;
+    if (storageFreeBytes() < 2ULL * info->size - existing + MARGIN)
         return NET_SPACE;
-    NetError error = netStart(tick);
+    NetError error = syncResume(info->url, part, info->size, NULL, info->sha256, tick);
     if (error != NET_OK)
         return error;
-    error = syncFetch(info->url, part, info->size, NULL, tick);
-    if (error != NET_OK)
-        return error;
-    if (transferred != info->size || strcmp(syncDigest(), info->sha256) || !hasMarker(part))
+    if (!hasMarker(part))
         error = NET_CORRUPT;
     else if (!strcasecmp(target, BOOT_PATH) && !copyFile(BOOT_PATH, BACKUP_PATH))
         error = NET_WRITE;
