@@ -1,0 +1,7 @@
+id=nochedeluciernas
+name=Firefly Night
+author=ElOwOLeo
+version=1.0
+version_code=1
+file=luciernagas.nds
+description=Juego de ejemplo: muestra un saludo y cuenta las veces que tocas la pantalla. ¡Sirve para probar la tienda!
