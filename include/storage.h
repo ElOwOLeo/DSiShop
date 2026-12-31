@@ -35,6 +35,7 @@ typedef struct {
     bool carousel;
     int celebrated;
     bool dark;
+    int accent;
 } Settings;
 
 typedef struct {

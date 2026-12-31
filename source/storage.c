@@ -168,6 +168,7 @@ void storageLoadSettings(void)
     settings.music = cJSON_IsNumber(music) ? music->valueint & 3 : cJSON_IsFalse(music) ? 0 : 2;
     settings.carousel = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "carousel"));
     settings.celebrated = numberOf(json, "celebrated");
+    settings.accent = (unsigned)numberOf(json, "accent") % 5;
     settings.dark = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "dark"));
     cJSON_Delete(json);
 }
@@ -179,6 +180,7 @@ bool storageSaveSettings(void)
     cJSON_AddNumberToObject(json, "sound", settings.sound);
     cJSON_AddNumberToObject(json, "music", settings.music);
     cJSON_AddBoolToObject(json, "carousel", settings.carousel);
+    cJSON_AddNumberToObject(json, "accent", settings.accent);
     cJSON_AddNumberToObject(json, "celebrated", settings.celebrated);
     cJSON_AddBoolToObject(json, "dark", settings.dark);
     bool ok = writeJson(CONFIG_PATH, json);

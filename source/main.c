@@ -16,8 +16,8 @@
 #include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -113,11 +113,14 @@ static void badge(int x, int y, const Game *game)
 }
 
 static int librarySelected, libraryScroll;
+static int sheetScroll, sheetGame = -1, pillX = 2, listPixels, libraryPixels;
+static char sheetFile[64];
+static View sheetReturn;
 static int shownFps, renderedFrames;
 static unsigned fpsStart;
 static bool showFps, giftOpened;
 static View settingsReturn = VIEW_LIST;
-static int animation, listPixels, libraryPixels;
+static int animation;
 
 static void picture(int x, int y, int width, int height, const u16 *pixels)
 {
@@ -128,7 +131,7 @@ static void picture(int x, int y, int width, int height, const u16 *pixels)
     }
     gfxRound(x, y, width, height, SHADOW);
     gfxRound(x + width / 2 - 8, y + height / 2 - 8, 16, 16, CYAN);
-    gfxText(x + width / 2 - 3, y + height / 2 - 5, "?", WHITE, 6);
+    gfxText(x + width / 2 - 3, y + height / 2 - 5, "?", WHITE, 12);
 }
 
 static u16 pulse(void)
@@ -173,7 +176,7 @@ static void drawBar(void)
     gfxBackground(frameCount);
     gfxRect(0, 0, 256, 19, CYAN);
     gfxRect(0, 19, 256, 1, theme->accent);
-    gfxBold(6, 5, "GNShop", WHITE, 60);
+    gfxLogo(6, 4, frameCount);
     if (local)
     {
         snprintf(text, sizeof(text), "%02d:%02d", local->tm_hour % 24, local->tm_min % 60);
@@ -294,7 +297,8 @@ static int buttons(Button *out)
         out[count++] = (Button){ 132, 24, 112, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
         out[count++] = (Button){ 12, 62, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
         out[count++] = (Button){ 132, 62, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
-        out[count++] = (Button){ 12, 100, 232, 28, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
+        out[count++] = (Button){ 12, 100, 112, 28, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
+        out[count++] = (Button){ 132, 100, 112, 28, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
         out[count++] = (Button){ 12, 134, 232, 28, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
         out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
     }
@@ -309,6 +313,19 @@ static int buttons(Button *out)
     {
         out[count++] = (Button){ 28, 102, 200, 32, tr(STR_PLAY), GREEN, ACT_PLAY };
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SHEET)
+    {
+        bool installed = sheetFile[0] != '\0';
+        out[count++] = (Button){ 12, 160, installed ? 112 : 232, 28, tr(STR_BACK), GRAY, ACT_BACK };
+        if (installed)
+            out[count++] = (Button){ 132, 160, 112, 28, tr(STR_DELETE), CORAL, ACT_REMOVE };
+    }
+    else if (view == VIEW_ERASE)
+    {
+        out[count++] = (Button){ 28, 60, 200, 30, tr(STR_CANCEL), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 100, 200, 30, tr(STR_KEEP_SAVE), AMBER, ACT_KEEP_SAVE };
+        out[count++] = (Button){ 28, 140, 200, 30, tr(STR_ERASE_SAVE), CORAL, ACT_ERASE_SAVE };
     }
     else if (view == VIEW_ERROR)
     {
@@ -411,9 +428,10 @@ static void drawCarousel(void)
             gfxRound(left - 8, top - 8, size + 16, size + 16, pulse());
         gfxCard(left - 6, top - 6, size + 12, size + 12, CARD);
         scaled(left, top, size, artIcon(game ? game->id : NULL, library[index].file));
+        gfxRect(left - 3, top - 4, size + 6, 2, theme->selected);
     }
-    gfxBold(4, 48, "<", theme->accent, 6);
-    gfxBold(246, 48, ">", theme->accent, 6);
+    gfxBold(4, 48, "<", theme->accent, 12);
+    gfxBold(246, 48, ">", theme->accent, 12);
     if (librarySelected >= libraryCount)
         return;
     const LibraryEntry *item = &library[librarySelected];
@@ -433,6 +451,60 @@ static void drawCarousel(void)
     int thumb = 200 / libraryCount < 8 ? 8 : 200 / libraryCount;
     gfxRect(28, 152, 200, 3, theme->border);
     gfxRect(28 + (libraryCount > 1 ? (200 - thumb) * librarySelected / (libraryCount - 1) : 0), 152, thumb, 3, theme->accent);
+}
+
+static void changeView(View next);
+
+static void openSheet(void)
+{
+    const Game *game = NULL;
+    sheetFile[0] = '\0';
+    sheetScroll = 0;
+    if (view == VIEW_LIBRARY && librarySelected < libraryCount)
+    {
+        snprintf(sheetFile, sizeof(sheetFile), "%s", library[librarySelected].file);
+        game = gameForFile(sheetFile);
+    }
+    else if (view == VIEW_LIST && current())
+    {
+        game = current();
+        if (game->state != GAME_NOT_INSTALLED)
+            snprintf(sheetFile, sizeof(sheetFile), "%s", game->file);
+    }
+    else
+        return;
+    sheetGame = game ? (int)(game - games) : -1;
+    sheetReturn = view;
+    changeView(VIEW_SHEET);
+}
+
+static void removeGame(bool saves)
+{
+    Game target = { 0 };
+    if (sheetGame >= 0)
+        target = games[sheetGame];
+    snprintf(target.file, sizeof(target.file), "%s", sheetFile);
+    bool ok = storageDeleteGame(&target);
+    if (ok && saves)
+    {
+        char path[192];
+        int stem = (int)strlen(sheetFile) - 4;
+        snprintf(path, sizeof(path), ROMS_DIR "/saves/%.*s.sav", stem, sheetFile);
+        remove(path);
+        snprintf(path, sizeof(path), ROMS_DIR "/%.*s.sav", stem, sheetFile);
+        remove(path);
+    }
+    storageLoadCatalog();
+    libraryScan();
+    filter();
+    librarySelected = libraryScroll = 0;
+    changeView(sheetReturn);
+    if (ok)
+    {
+        puffStart();
+        sfxPlay(SFX_BACK, settings.sound);
+    }
+    notify(ok ? STR_DELETED : STR_WRITE_ERROR);
 }
 
 static void drawBottom(void)
@@ -462,6 +534,8 @@ static void drawBottom(void)
     if (view == VIEW_LIST)
     {
         listPixels = glide(listPixels, scroll * ROW_HEIGHT);
+        pillX = glide(pillX, tab == 0 ? 2 : tab == 1 ? 67 : 144);
+        gfxRound(pillX + 4, 23, tab == 0 ? 54 : tab == 1 ? 66 : 48, 3, theme->accent);
         gfxClip(LIST_TOP - 2, LIST_TOP + ROWS * ROW_HEIGHT);
         for (int index = listPixels / ROW_HEIGHT; index <= listPixels / ROW_HEIGHT + ROWS && index < visibleCount; index++)
         {
@@ -535,14 +609,14 @@ static void drawBottom(void)
             if (library[index].lastPlayed)
                 gfxRound(214, y + 16, 8, 8, theme->accent);
             if (index == librarySelected)
-                gfxBold(238, y + 8, ">", theme->accent, 6);
+                gfxBold(238, y + 8, ">", theme->accent, 12);
         }
         gfxClip(0, 192);
         if (!libraryCount)
             gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
-        static const char *const keys[3] = { "A", "B", "START" };
-        const char *const actions[3] = { tr(STR_PLAY), tr(STR_BACK), "TWiLight" };
-        for (int i = 0, x = 4; i < 3; i++)
+        static const char *const keys[4] = { "A", "B", "Y", "START" };
+        const char *const actions[4] = { tr(STR_PLAY), tr(STR_BACK), tr(STR_DETAILS), "TWiLight" };
+        for (int i = 0, x = 3; i < 4; i++)
         {
             int width = gfxTextWidth(keys[i]) + 8;
             gfxRound(x, 174, width, 14, theme->muted);
@@ -561,6 +635,23 @@ static void drawBottom(void)
         drawProgress();
         waitDraw(downloading && transferTotal ? (int)((uint64_t)transferred * 100 / transferTotal) : -1);
     }
+    else if (view == VIEW_SHEET)
+    {
+        const Game *game = sheetGame >= 0 ? &games[sheetGame] : NULL;
+        gfxBold(12, 8, game ? game->name : sheetFile, INK, 232);
+        if (game)
+        {
+            char meta[96], size[24];
+            formatSize(size, sizeof(size), game->size);
+            snprintf(meta, sizeof(meta), "%s · v%s · %s", game->author, game->version, size);
+            gfxText(12, 22, meta, GRAY, 232);
+        }
+        int lines = gfxScroll(12, 42, game ? game->description : sheetFile, INK, 232, sheetScroll, 10);
+        if (sheetScroll > (lines > 10 ? lines - 10 : 0))
+            sheetScroll = lines > 10 ? lines - 10 : 0;
+    }
+    else if (view == VIEW_ERASE)
+        gfxBold(12, 20, sheetFile, INK, 232);
     else if (view == VIEW_GIFT && current())
     {
         int bounce = giftOpened ? 0 : abs((int)(frameCount % 32) - 16) / 2;
@@ -612,6 +703,7 @@ static void render(void)
     }
     drawBottom();
     confettiDraw();
+    puffDraw();
     gfxPresent(screens);
     renderedFrames++;
     if (frameCount - fpsStart >= 60)
@@ -822,6 +914,20 @@ static void run(Action action)
         case ACT_INSTALL:
             installUpdate();
             break;
+        case ACT_ACCENT:
+            settings.accent = (settings.accent + 1) % 5;
+            gfxTheme(settings.dark, settings.accent);
+            sfxNote(settings.accent, settings.sound);
+            if (!sdReady || !storageSaveSettings())
+                notify(STR_WRITE_ERROR);
+            break;
+        case ACT_REMOVE:
+            changeView(VIEW_ERASE);
+            break;
+        case ACT_KEEP_SAVE:
+        case ACT_ERASE_SAVE:
+            removeGame(action == ACT_ERASE_SAVE);
+            break;
         case ACT_MUSIC:
         case ACT_STYLE:
             if (action == ACT_MUSIC)
@@ -840,7 +946,7 @@ static void run(Action action)
                 settings.sound = (settings.sound + 1) % 4;
                 sfxPlay(SFX_DONE, settings.sound);
             }
-            gfxTheme(settings.dark);
+            gfxTheme(settings.dark, settings.accent);
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
             break;
@@ -858,7 +964,11 @@ static void run(Action action)
             changeView(VIEW_CONFIRM);
             break;
         case ACT_BACK:
-            if (view == VIEW_SETTINGS)
+            if (view == VIEW_SHEET)
+                changeView(sheetReturn);
+            else if (view == VIEW_ERASE)
+                changeView(VIEW_SHEET);
+            else if (view == VIEW_SETTINGS)
                 changeView(settingsReturn);
             else if (view == VIEW_LIST || view == VIEW_LIBRARY)
             {
@@ -902,7 +1012,10 @@ static void moveSelection(int step)
     if (!visibleCount)
         return;
     sfxPlay(SFX_MOVE, settings.sound);
-    selected = (selected + step + visibleCount) % visibleCount;
+    if (selected + step < 0 || selected + step >= visibleCount)
+        listPixels += step * 14;
+    else
+        selected += step;
     if (selected < scroll)
         scroll = selected;
     if (selected >= scroll + ROWS)
@@ -965,7 +1078,7 @@ int main(int argc, char **argv)
     gfxInit();
     if (sdReady)
         storageLoadSettings();
-    gfxTheme(settings.dark);
+    gfxTheme(settings.dark, settings.accent);
     pmSetSleepAllowed(false);
     i18nSetLanguage(settings.language);
     irqSet(IRQ_VBLANK, vblank);
@@ -1074,10 +1187,29 @@ int main(int argc, char **argv)
             continue;
         }
 
+        if ((down & KEY_Y) && (view == VIEW_LIBRARY || view == VIEW_LIST))
+        {
+            openSheet();
+            continue;
+        }
+        if (view == VIEW_SHEET && (repeat & KEY_UP) && sheetScroll > 0)
+            sheetScroll--;
+        if (view == VIEW_SHEET && (repeat & KEY_DOWN))
+            sheetScroll++;
+
         if (view == VIEW_LIBRARY)
         {
             if (libraryCount && (repeat & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)))
-                librarySelected = (librarySelected + (repeat & (KEY_UP | KEY_LEFT) ? libraryCount - 1 : 1)) % libraryCount;
+                {
+                int step = repeat & (KEY_UP | KEY_LEFT) ? -1 : 1;
+                if (librarySelected + step < 0 || librarySelected + step >= libraryCount)
+                {
+                    libraryPixels += step * 14;
+                    carouselPixels += step * 20;
+                }
+                else
+                    librarySelected += step;
+            }
             if (libraryCount && (repeat & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)))
                 sfxPlay(SFX_MOVE, settings.sound);
             if (librarySelected < libraryScroll)
@@ -1103,8 +1235,6 @@ int main(int argc, char **argv)
                 setTab(tab - 1);
             if (down & KEY_R)
                 setTab(tab + 1);
-            if (down & KEY_Y)
-                transfer(false);
             if (down & KEY_SELECT)
                 changeView(VIEW_SETTINGS);
             if ((down & KEY_A) && current())

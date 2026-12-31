@@ -21,7 +21,9 @@ extern const ThemePalette *theme;
 #define CORAL theme->danger
 #define BLUE theme->action
 
-void gfxTheme(bool dark);
+void gfxTheme(bool dark, int accent);
+int gfxScroll(int x, int y, const char *text, u16 color, int width, int first, int count);
+void gfxLogo(int x, int y, unsigned frame);
 void gfxBackground(unsigned frame);
 void gfxButton(int x, int y, int width, int height, u16 color, bool pressed);
 void gfxBold(int x, int y, const char *text, u16 color, int maxWidth);

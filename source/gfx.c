@@ -82,11 +82,18 @@ static const ThemePalette dark = {
     COLOR(241, 245, 249), COLOR(148, 163, 184), COLOR(56, 189, 248), COLOR(40, 68, 96), COLOR(5, 150, 105), COLOR(129, 140, 248),
     COLOR(217, 119, 6), COLOR(220, 70, 70), COLOR(2, 132, 199), COLOR(12, 74, 110) };
 
-const ThemePalette *theme = &light;
+static u16 mix(u16 from, u16 to, int step, int steps);
 
-void gfxTheme(bool useDark)
+static ThemePalette palette;
+const ThemePalette *theme = &palette;
+
+void gfxTheme(bool useDark, int accent)
 {
-    theme = useDark ? &dark : &light;
+    static const u16 accents[5] = { COLOR(14, 165, 233), COLOR(16, 185, 129), COLOR(244, 98, 90), COLOR(147, 110, 230), COLOR(230, 150, 10) };
+    palette = useDark ? dark : light;
+    u16 color = accents[accent % 5];
+    palette.accent = palette.bar = palette.action = color;
+    palette.selected = mix(color, palette.card, 4, 5);
     backdropReady = false;
 }
 
@@ -174,23 +181,13 @@ static unsigned nextCodepoint(const char **text)
     return value < 32 || value > 255 ? '?' : value;
 }
 
-int gfxTextWidth(const char *text)
-{
-    int width = 0;
-    while (*text)
-    {
-        nextCodepoint(&text);
-        width += 6;
-    }
-    return width;
-}
-
-HOT static void glyph(int x, int y, unsigned codepoint, u16 color)
+static void glyph(int x, int y, unsigned codepoint, u16 color)
 {
     x += offset;
-    if (x < 0 || x > SCREEN_WIDTH - 6)
+    if (x < 0 || x > SCREEN_WIDTH - 10)
         return;
-    for (int row = 0; row < 10; row++)
+    y -= 1;
+    for (int row = 0; row < 13; row++)
     {
         if (y + row < clipTop || y + row >= clipBottom)
             continue;
@@ -201,10 +198,24 @@ HOT static void glyph(int x, int y, unsigned codepoint, u16 color)
     }
 }
 
+int gfxTextWidth(const char *text)
+{
+    int width = 0;
+    while (*text)
+        width += fontWidth[nextCodepoint(&text) - 32];
+    return width;
+}
+
 void gfxText(int x, int y, const char *text, u16 color, int maxWidth)
 {
-    for (int used = 6; *text && used <= maxWidth; used += 6, x += 6)
-        glyph(x, y, nextCodepoint(&text), color);
+    for (int used = 0; *text;)
+    {
+        unsigned codepoint = nextCodepoint(&text);
+        used += fontWidth[codepoint - 32];
+        if (used > maxWidth)
+            return;
+        glyph(x + used - fontWidth[codepoint - 32], y, codepoint, color);
+    }
 }
 
 void gfxBold(int x, int y, const char *text, u16 color, int maxWidth)
@@ -213,50 +224,73 @@ void gfxBold(int x, int y, const char *text, u16 color, int maxWidth)
     gfxText(x + 1, y, text, color, maxWidth);
 }
 
-int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines)
+static const char *lineEnd(const char *text, int width)
 {
-    int perLine = width / 6;
-    int line = 0;
-    while (*text && line < maxLines)
+    const char *cursor = text, *space = NULL;
+    for (int used = 0; *cursor;)
     {
-        const char *cursor = text;
-        const char *end = text;
-        const char *space = NULL;
-        for (int count = 0; *cursor && count < perLine; count++)
-        {
-            if (nextCodepoint(&cursor) == ' ')
-                space = end;
-            end = cursor;
-        }
-        if (*cursor && *cursor != ' ' && space)
-            end = space;
+        const char *start = cursor;
+        unsigned codepoint = nextCodepoint(&cursor);
+        used += fontWidth[codepoint - 32];
+        if (codepoint == ' ')
+            space = start;
+        if (used > width && start != text)
+            return space ? space : start;
+    }
+    return cursor;
+}
+
+int gfxScroll(int x, int y, const char *text, u16 color, int width, int first, int count)
+{
+    int line = 0;
+    for (; *text; line++)
+    {
+        const char *end = lineEnd(text, width);
         const char *rest = end;
         while (*rest == ' ')
             rest++;
-        bool cut = line == maxLines - 1 && *rest;
-        if (cut)
+        if (line >= first && line < first + count)
         {
-            const char *scan = text, *limit = text, *word = NULL;
-            for (int count = 0; scan < end && count <= perLine - 3; count++)
+            bool cut = line == first + count - 1 && *rest;
+            if (cut)
+                end = lineEnd(text, width - 12);
+            int column = x, row = y + (line - first) * 11;
+            while (text < end)
             {
-                if (*scan == ' ')
-                    word = scan;
-                limit = scan;
-                nextCodepoint(&scan);
+                unsigned codepoint = nextCodepoint(&text);
+                glyph(column, row, codepoint, color);
+                column += fontWidth[codepoint - 32];
             }
-            if (scan < end)
-                end = word ? word : limit;
+            if (cut)
+                gfxText(column, row, "...", color, 12);
         }
-        int column = x;
-        for (; text < end; column += 6)
-            glyph(column, y + line * 11, nextCodepoint(&text), color);
-        if (cut)
-            gfxText(column, y + line * 11, "...", color, 18);
-        while (*text == ' ')
-            text++;
-        line++;
+        text = rest;
     }
     return line;
+}
+
+int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines)
+{
+    int lines = gfxScroll(x, y, text, color, width, 0, maxLines);
+    return lines < maxLines ? lines : maxLines;
+}
+
+void gfxLogo(int x, int y, unsigned frame)
+{
+    static const u8 letters[6][9] = {
+        { 30, 51, 3, 3, 59, 51, 51, 62, 0 }, { 51, 51, 55, 63, 59, 51, 51, 51, 0 }, { 30, 51, 3, 30, 48, 48, 51, 30, 0 },
+        { 3, 3, 31, 51, 51, 51, 51, 51, 0 }, { 0, 0, 30, 51, 51, 51, 51, 30, 0 }, { 0, 0, 31, 51, 51, 31, 3, 3, 3 } };
+    int shine = frame % 240;
+    for (int i = 0; i < 6; i++)
+        for (int row = 0; row < 9; row++)
+            for (int column = 0; column < 6; column++)
+                if (letters[i][row] >> column & 1)
+                {
+                    int at = i * 7 + column;
+                    u16 color = at + row / 2 >= shine && at + row / 2 < shine + 4 ? COLOR(255, 236, 140) : COLOR(255, 255, 255);
+                    gfxRect(x + at, y + row, 2, 1, color);
+                }
+    gfxRect(x, y + 10, 42, 1, COLOR(255, 255, 255));
 }
 
 void gfxPresent(int screens)

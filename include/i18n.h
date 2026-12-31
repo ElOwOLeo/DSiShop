@@ -37,6 +37,8 @@
     X(OPEN_GIFT, "¡Toca el regalo o pulsa A!", "Tap the gift or press A!") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
+    X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \
+    X(KEEP_SAVE, "Borrar y conservar .sav", "Delete, keep .sav") X(ERASE_SAVE, "Borrar juego y .sav", "Delete game and .sav") \
     X(NOT_DSI, "Aviso: no está en modo DSi", "Warning: not in DSi mode")
 
 #define STRING_ID(id, es, en) STR_##id,

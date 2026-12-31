@@ -30,3 +30,20 @@ void confettiDraw(void)
         gfxRect(x[i] + ((y[i] >> 4) + i) % 5, y[i] / 4, 3, i % 2 ? 5 : 3, colors[i % 4]);
     }
 }
+
+static int puff;
+
+void puffStart(void)
+{
+    puff = 20;
+}
+
+void puffDraw(void)
+{
+    static const s8 side[8][2] = { { -3, 0 }, { -2, -2 }, { 0, -3 }, { 2, -2 }, { 3, 0 }, { 2, 2 }, { 0, 3 }, { -2, 2 } };
+    if (!puff)
+        return;
+    int spread = 21 - puff--;
+    for (int i = 0; i < 8; i++)
+        gfxRound(122 + side[i][0] * spread, 90 + side[i][1] * spread, 4 + puff / 2 + 6, 4 + puff / 2 + 6, theme->border);
+}
