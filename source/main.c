@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "art.h"
+#include "effects.h"
 #include "gfx.h"
 #include "sfx.h"
 #include "i18n.h"
@@ -15,7 +16,7 @@
 #include "update.h"
 
 typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME } Action;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -256,7 +257,7 @@ static int buttons(Button *out)
         out[count++] = (Button){ 12, 10, 112, 100, "", GREEN, ACT_LIBRARY };
         out[count++] = (Button){ 132, 10, 112, 100, "", BLUE, ACT_STORE };
         out[count++] = (Button){ 12, 116, 232, 34, "TWiLight Menu++", theme->twilight, ACT_TWILIGHT };
-        out[count++] = (Button){ 12, 156, 72, 28, settings.sound ? "SFX on" : "SFX off", theme->muted, ACT_SOUND_HUB };
+        out[count++] = (Button){ 12, 156, 72, 28, tr(STR_SFX_OFF + settings.sound), theme->muted, ACT_SOUND_HUB };
         out[count++] = (Button){ 92, 156, 72, 28, tr(settings.dark ? STR_DARK : STR_LIGHT), theme->muted, ACT_THEME };
         out[count++] = (Button){ 172, 156, 72, 28, tr(STR_SETTINGS), theme->muted, ACT_SETTINGS };
     }
@@ -270,11 +271,13 @@ static int buttons(Button *out)
         static char language[32];
         const char *names[LANG_COUNT] = { "Auto", "Español", "English" };
         snprintf(language, sizeof(language), "%s: %s", tr(STR_LANGUAGE), names[settings.language]);
-        out[count++] = (Button){ 28, 24, 200, 26, language, BLUE, ACT_LANGUAGE };
-        out[count++] = (Button){ 28, 56, 200, 26, tr(settings.sound ? STR_SOUND_ON : STR_SOUND_OFF), BLUE, ACT_SOUND };
-        out[count++] = (Button){ 28, 88, 200, 26, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
-        out[count++] = (Button){ 28, 120, 200, 26, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
-        out[count++] = (Button){ 28, 152, 200, 22, tr(STR_BACK), GRAY, ACT_BACK };
+        out[count++] = (Button){ 12, 24, 112, 30, language, BLUE, ACT_LANGUAGE };
+        out[count++] = (Button){ 132, 24, 112, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
+        out[count++] = (Button){ 12, 62, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
+        out[count++] = (Button){ 132, 62, 112, 30, tr(settings.music ? STR_MUSIC_ON : STR_MUSIC_OFF), BLUE, ACT_MUSIC };
+        out[count++] = (Button){ 12, 100, 232, 28, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
+        out[count++] = (Button){ 12, 134, 232, 28, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
+        out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_UPDATE)
     {
@@ -358,6 +361,64 @@ static void drawIcon(const Button *button)
     gfxText(x + (112 - gfxTextWidth(text)) / 2, y + 83, text, WHITE, 108);
 }
 
+static int carouselPixels;
+
+static void scaled(int x, int y, int size, const u16 *pixels)
+{
+    if (!pixels)
+    {
+        picture(x, y, size, size, NULL);
+        return;
+    }
+    for (int row = 0; row < size; row++)
+        for (int column = 0; column < size; column++)
+        {
+            u16 color = pixels[row * 32 / size * 32 + column * 32 / size];
+            if (color & BIT(15))
+                gfxRect(x + column, y + row, 1, 1, color);
+        }
+}
+
+static void drawCarousel(void)
+{
+    carouselPixels = glide(carouselPixels, librarySelected * 72);
+    for (int index = 0; index < libraryCount; index++)
+    {
+        int shift = index * 72 - carouselPixels;
+        if (abs(shift) > 160)
+            continue;
+        int near = abs(shift) < 72 ? 72 - abs(shift) : 0;
+        int size = 36 + near * 22 / 72;
+        int left = 128 + shift - size / 2, top = 56 - size / 2 - near / 12;
+        const Game *game = gameForFile(library[index].file);
+        if (index == librarySelected)
+            gfxRound(left - 8, top - 8, size + 16, size + 16, pulse());
+        gfxCard(left - 6, top - 6, size + 12, size + 12, CARD);
+        scaled(left, top, size, artIcon(game ? game->id : NULL, library[index].file));
+    }
+    gfxBold(4, 48, "<", theme->accent, 6);
+    gfxBold(246, 48, ">", theme->accent, 6);
+    if (librarySelected >= libraryCount)
+        return;
+    const LibraryEntry *item = &library[librarySelected];
+    const Game *game = gameForFile(item->file);
+    int width = gfxTextWidth(item->title) > 236 ? 236 : gfxTextWidth(item->title);
+    gfxBold(128 - width / 2, 104, item->title, INK, 236);
+    if (game)
+    {
+        char meta[32];
+        snprintf(meta, sizeof(meta), "v%s", game->state == GAME_NOT_INSTALLED ? game->version : game->localVersion);
+        gfxText(128 - gfxTextWidth(meta) / 2, 119, meta, GRAY, 120);
+        if (game->state == GAME_UPDATE)
+            gfxRound(160, 120, 8, 8, AMBER);
+    }
+    if (item->lastPlayed)
+        gfxText(128 - gfxTextWidth(tr(STR_LAST_PLAYED)) / 2, 133, tr(STR_LAST_PLAYED), theme->accent, 200);
+    int thumb = 200 / libraryCount < 8 ? 8 : 200 / libraryCount;
+    gfxRect(28, 152, 200, 3, theme->border);
+    gfxRect(28 + (libraryCount > 1 ? (200 - thumb) * librarySelected / (libraryCount - 1) : 0), 152, thumb, 3, theme->accent);
+}
+
 static void drawBottom(void)
 {
     Button list[8];
@@ -436,7 +497,9 @@ static void drawBottom(void)
     {
         libraryPixels = glide(libraryPixels, libraryScroll * 32);
         gfxClip(2, 168);
-        for (int index = libraryPixels / 32; index <= libraryPixels / 32 + 5 && index < libraryCount; index++)
+        if (settings.carousel)
+            drawCarousel();
+        for (int index = settings.carousel ? libraryCount : libraryPixels / 32; index <= libraryPixels / 32 + 5 && index < libraryCount; index++)
         {
             const Game *game = gameForFile(library[index].file);
             int y = 6 + index * 32 - libraryPixels;
@@ -484,7 +547,11 @@ static void drawBottom(void)
     if (messageFrames > 0 || !isDSiMode())
     {
         gfxOffset(0);
-        const char *note = tr(messageFrames > 0 ? message : STR_NOT_DSI);
+        char note[64];
+        if (messageFrames > 0 && message == STR_UPDATED)
+            snprintf(note, sizeof(note), "%s %d!", tr(message), APP_BUILD);
+        else
+            snprintf(note, sizeof(note), "%s", tr(messageFrames > 0 ? message : STR_NOT_DSI));
         int width = gfxTextWidth(note) + 16 > 252 ? 252 : gfxTextWidth(note) + 16;
         int edge = messageFrames < 8 ? messageFrames : messageFrames > 82 ? 90 - messageFrames : 8;
         int top = messageFrames > 0 ? 192 - edge * 5 / 2 : 172;
@@ -497,8 +564,11 @@ static void render(void)
 {
     artFrame();
     setBrightness(3, -animation / 2);
+    sfxUpdate();
     drawTop();
+    confettiDraw();
     drawBottom();
+    confettiDraw();
     gfxPresent();
     if (animation > 0)
         animation--;
@@ -559,6 +629,8 @@ static void transfer(bool download)
     filter();
     sfxPlay(lastError == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
     artReset();
+    if (download && lastError == NET_OK)
+        confettiStart();
     changeView(download && lastError == NET_OK ? VIEW_DETAIL : VIEW_LIST);
     if (download && lastError == NET_OK)
     {
@@ -632,6 +704,7 @@ static void restoreServices(void)
 {
     irqSet(IRQ_VBLANK, vblank);
     sfxInit();
+    sfxMusic(settings.music);
 }
 
 static void play(const char *file)
@@ -676,7 +749,7 @@ static void run(Action action)
             break;
         case ACT_LIBRARY:
             libraryScan();
-            librarySelected = libraryScroll = libraryPixels = 0;
+            librarySelected = libraryScroll = libraryPixels = carouselPixels = 0;
             changeView(VIEW_LIBRARY);
             break;
         case ACT_STORE:
@@ -695,12 +768,21 @@ static void run(Action action)
         case ACT_INSTALL:
             installUpdate();
             break;
+        case ACT_MUSIC:
+        case ACT_STYLE:
+            if (action == ACT_MUSIC)
+                sfxMusic(settings.music = !settings.music);
+            else
+                settings.carousel = !settings.carousel;
+            if (!sdReady || !storageSaveSettings())
+                notify(STR_WRITE_ERROR);
+            break;
         case ACT_SOUND_HUB:
         case ACT_THEME:
             if (action == ACT_THEME)
                 settings.dark = !settings.dark;
             else
-                settings.sound = !settings.sound;
+                settings.sound = (settings.sound + 1) % 3;
             gfxTheme(settings.dark);
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
@@ -742,7 +824,7 @@ static void run(Action action)
             if (action == ACT_LANGUAGE)
                 settings.language = (settings.language + 1) % LANG_COUNT;
             else
-                settings.sound = !settings.sound;
+                settings.sound = (settings.sound + 1) % 3;
             i18nSetLanguage(settings.language);
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
@@ -777,6 +859,21 @@ static void tap(int x, int y)
             run(list[i].action);
             return;
         }
+    if (view == VIEW_LIBRARY && settings.carousel)
+    {
+        if (y > 100 || !libraryCount)
+            return;
+        int step = x < 20 ? -1 : x > 236 ? 1 : (x - 128 + (x < 128 ? -36 : 36)) / 72;
+        int next = librarySelected + step;
+        if (!step)
+            play(library[librarySelected].file);
+        else if (next >= 0 && next < libraryCount)
+        {
+            librarySelected = next;
+            sfxPlay(SFX_MOVE, settings.sound);
+        }
+        return;
+    }
     if (view == VIEW_LIBRARY && y >= 6 && y < 166 && libraryScroll + (y - 6) / 32 < libraryCount)
     {
         librarySelected = libraryScroll + (y - 6) / 32;
@@ -818,7 +915,33 @@ int main(int argc, char **argv)
         libraryScan();
     }
     keysSetRepeat(20, 5);
+    sfxPlay(SFX_CONFIRM, settings.sound);
+    for (int step = 0; step < 36; step++)
+    {
+        scanKeys();
+        if (keysDown())
+            break;
+        int drop = step < 12 ? (12 - step) * (12 - step) / 2 : step < 18 ? -(3 - abs(step - 15)) * 2 : 0;
+        for (int screen = 0; screen < 2; screen++)
+        {
+            gfxTarget(screen);
+            gfxBackground(step * 6);
+        }
+        gfxTarget(SCREEN_TOP);
+        gfxButton(88, 74 - drop, 80, 40, BLUE, false);
+        gfxBold(110, 89 - drop, "GNShop", WHITE, 60);
+        gfxPresent();
+    }
+    sfxMusic(settings.music);
     changeView(VIEW_HOME);
+    if (APP_BUILD > settings.celebrated)
+    {
+        settings.celebrated = APP_BUILD;
+        if (sdReady)
+            storageSaveSettings();
+        confettiStart();
+        notify(STR_UPDATED);
+    }
 
     while (pmMainLoop())
     {
@@ -832,6 +955,7 @@ int main(int argc, char **argv)
 
         if (keysHeld() & KEY_LID)
         {
+            sfxMusic(false);
             sfxPlay(SFX_CHIME, settings.sound);
             for (int i = 0; i < 24; i++)
                 swiWaitForVBlank();
@@ -843,6 +967,7 @@ int main(int argc, char **argv)
             } while (pmMainLoop() && (keysHeld() & KEY_LID));
             powerOn(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);
             sfxPlay(SFX_CONFIRM, settings.sound);
+            sfxMusic(settings.music);
             continue;
         }
 
@@ -873,16 +998,23 @@ int main(int argc, char **argv)
         }
         if (keysUp() & KEY_TOUCH)
         {
-            if (!dragging)
+            int swipe = touch.px - startX;
+            if (view == VIEW_LIBRARY && settings.carousel && abs(swipe) > 16 && libraryCount)
+            {
+                int next = librarySelected - (swipe / 56 ? swipe / 56 : swipe > 0 ? 1 : -1);
+                librarySelected = next < 0 ? 0 : next >= libraryCount ? libraryCount - 1 : next;
+                sfxPlay(SFX_MOVE, settings.sound);
+            }
+            else if (!dragging)
                 tap(touch.px, touch.py);
             continue;
         }
 
         if (view == VIEW_LIBRARY)
         {
-            if (libraryCount && (repeat & (KEY_UP | KEY_DOWN)))
-                librarySelected = (librarySelected + (repeat & KEY_UP ? libraryCount - 1 : 1)) % libraryCount;
-            if (libraryCount && (repeat & (KEY_UP | KEY_DOWN)))
+            if (libraryCount && (repeat & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)))
+                librarySelected = (librarySelected + (repeat & (KEY_UP | KEY_LEFT) ? libraryCount - 1 : 1)) % libraryCount;
+            if (libraryCount && (repeat & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)))
                 sfxPlay(SFX_MOVE, settings.sound);
             if (librarySelected < libraryScroll)
                 libraryScroll = librarySelected;

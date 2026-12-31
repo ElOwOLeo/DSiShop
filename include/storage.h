@@ -30,7 +30,10 @@ typedef struct {
 
 typedef struct {
     Language language;
-    bool sound;
+    int sound;
+    bool music;
+    bool carousel;
+    int celebrated;
     bool dark;
 } Settings;
 
