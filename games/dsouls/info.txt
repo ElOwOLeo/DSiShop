@@ -1,7 +1,7 @@
 id=dsouls
 name=DSouls
 author=ElOwOLeo
-version=1.1
-version_code=2
+version=1.2
+version_code=3
 file=dsouls.nds
 description=NA
