@@ -1,0 +1,7 @@
+id=linea-cero
+name=Línea Cero
+author=ElOwOLeo
+version=v1.0
+version_code=1
+file=linea-cero.nds
+description=Thriller analógico táctil para Nintendo DSi. Opera una estación de radio de montaña en plena tormenta: reconecta cables, sintoniza ondas, responde en Morse y apaga la luz o cierra la tapa cuando algo se acerca a la ventana.
