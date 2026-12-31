@@ -5,6 +5,7 @@ typedef enum { SFX_MOVE, SFX_CONFIRM, SFX_BACK, SFX_TRANSITION, SFX_DONE, SFX_ER
 
 void sfxInit(void);
 void sfxPlay(Sfx effect, int level);
-void sfxMusic(bool enabled);
+void sfxMusic(int level);
+void sfxNote(int index, int level);
 void sfxUpdate(void);
 void sfxShutdown(void);

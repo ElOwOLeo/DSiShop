@@ -19,7 +19,7 @@
 
 Game games[MAX_GAMES];
 int gameCount;
-Settings settings = { .language = LANG_AUTO, .sound = 2, .music = true };
+Settings settings = { .language = LANG_AUTO, .sound = 3, .music = 2 };
 
 static const char *const languageNames[LANG_COUNT] = { "auto", "es", "en" };
 
@@ -163,8 +163,9 @@ void storageLoadSettings(void)
         if (!strcmp(stringOf(json, "language"), languageNames[i]))
             settings.language = i;
     const cJSON *sound = cJSON_GetObjectItemCaseSensitive(json, "sound");
-    settings.sound = cJSON_IsNumber(sound) ? sound->valueint : cJSON_IsFalse(sound) ? 0 : 2;
-    settings.music = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "music"));
+    settings.sound = cJSON_IsNumber(sound) ? sound->valueint : cJSON_IsFalse(sound) ? 0 : 3;
+    const cJSON *music = cJSON_GetObjectItemCaseSensitive(json, "music");
+    settings.music = cJSON_IsNumber(music) ? music->valueint & 3 : cJSON_IsFalse(music) ? 0 : 2;
     settings.carousel = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "carousel"));
     settings.celebrated = numberOf(json, "celebrated");
     settings.dark = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "dark"));
@@ -176,7 +177,7 @@ bool storageSaveSettings(void)
     cJSON *json = cJSON_CreateObject();
     cJSON_AddStringToObject(json, "language", languageNames[settings.language]);
     cJSON_AddNumberToObject(json, "sound", settings.sound);
-    cJSON_AddBoolToObject(json, "music", settings.music);
+    cJSON_AddNumberToObject(json, "music", settings.music);
     cJSON_AddBoolToObject(json, "carousel", settings.carousel);
     cJSON_AddNumberToObject(json, "celebrated", settings.celebrated);
     cJSON_AddBoolToObject(json, "dark", settings.dark);

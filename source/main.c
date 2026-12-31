@@ -13,9 +13,10 @@
 #include "library.h"
 #include "storage.h"
 #include "sync.h"
+#include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE } View;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT } View;
 typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE } Action;
 
 typedef struct {
@@ -112,6 +113,9 @@ static void badge(int x, int y, const Game *game)
 }
 
 static int librarySelected, libraryScroll;
+static int shownFps, renderedFrames;
+static unsigned fpsStart;
+static bool showFps, giftOpened;
 static View settingsReturn = VIEW_LIST;
 static int animation, listPixels, libraryPixels;
 
@@ -151,9 +155,19 @@ static const Game *gameForFile(const char *file)
 static void drawBar(void)
 {
     char text[16];
-    time_t now = time(NULL);
-    struct tm *local = localtime(&now);
-    unsigned battery = pmGetBatteryState();
+    static unsigned refreshed, battery;
+    static struct tm clock, *local;
+    if (!local || frameCount - refreshed > 60)
+    {
+        time_t now = time(NULL);
+        refreshed = frameCount;
+        battery = pmGetBatteryState();
+        if (localtime(&now))
+        {
+            clock = *localtime(&now);
+            local = &clock;
+        }
+    }
     int level = PM_BATT_LEVEL(battery);
     gfxOffset(0);
     gfxBackground(frameCount);
@@ -169,6 +183,11 @@ static void drawBar(void)
     gfxRect(250, 8, 2, 5, WHITE);
     gfxRect(233, 7, 16, 7, CYAN);
     gfxRect(234, 8, level > 15 ? 14 : level * 14 / 15, 5, battery & PM_BATT_CHARGING ? AMBER : level <= 3 ? CORAL : WHITE);
+    if (showFps)
+    {
+        snprintf(text, sizeof(text), "%d fps", shownFps);
+        gfxText(128, 5, text, WHITE, 48);
+    }
     if (netOnline())
         for (int i = 0; i < 3; i++)
             gfxRect(180 + i * 5, 12 - i * 3, 3, 3 + i * 3, WHITE);
@@ -274,7 +293,7 @@ static int buttons(Button *out)
         out[count++] = (Button){ 12, 24, 112, 30, language, BLUE, ACT_LANGUAGE };
         out[count++] = (Button){ 132, 24, 112, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
         out[count++] = (Button){ 12, 62, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
-        out[count++] = (Button){ 132, 62, 112, 30, tr(settings.music ? STR_MUSIC_ON : STR_MUSIC_OFF), BLUE, ACT_MUSIC };
+        out[count++] = (Button){ 132, 62, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
         out[count++] = (Button){ 12, 100, 232, 28, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
         out[count++] = (Button){ 12, 134, 232, 28, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
         out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
@@ -286,6 +305,11 @@ static int buttons(Button *out)
     }
     else if (view == VIEW_BUSY)
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_CANCEL), CORAL, ACT_BACK };
+    else if (view == VIEW_GIFT && giftOpened)
+    {
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_PLAY), GREEN, ACT_PLAY };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
+    }
     else if (view == VIEW_ERROR)
     {
         out[count++] = (Button){ 28, 102, 200, 32, tr(STR_RETRY), BLUE, ACT_RETRY };
@@ -365,18 +389,10 @@ static int carouselPixels;
 
 static void scaled(int x, int y, int size, const u16 *pixels)
 {
-    if (!pixels)
-    {
+    if (pixels)
+        gfxImageScaled(x, y, size, 32, 32, pixels);
+    else
         picture(x, y, size, size, NULL);
-        return;
-    }
-    for (int row = 0; row < size; row++)
-        for (int column = 0; column < size; column++)
-        {
-            u16 color = pixels[row * 32 / size * 32 + column * 32 / size];
-            if (color & BIT(15))
-                gfxRect(x + column, y + row, 1, 1, color);
-        }
 }
 
 static void drawCarousel(void)
@@ -541,7 +557,28 @@ static void drawBottom(void)
         gfxWrap(12, 56, update.notes, GRAY, 232, 3);
     }
     else if (view == VIEW_BUSY)
+    {
         drawProgress();
+        waitDraw(downloading && transferTotal ? (int)((uint64_t)transferred * 100 / transferTotal) : -1);
+    }
+    else if (view == VIEW_GIFT && current())
+    {
+        int bounce = giftOpened ? 0 : abs((int)(frameCount % 32) - 16) / 2;
+        gfxBold(12, 12, current()->name, INK, 232);
+        if (giftOpened)
+        {
+            const u16 *icon = artIcon(current()->id, current()->file);
+            gfxCard(92, 24, 72, 72, CARD);
+            scaled(96, 28, 64, icon);
+        }
+        else
+        {
+            gfxCard(88, 70 - bounce, 80, 60, CORAL);
+            gfxRect(122, 70 - bounce, 12, 60, AMBER);
+            gfxRound(104, 58 - bounce, 48, 14, AMBER);
+            gfxText(48, 160, tr(STR_OPEN_GIFT), INK, 200);
+        }
+    }
     else if (view == VIEW_ERROR)
         gfxWrap(12, 24, tr(errorText(lastError)), CORAL, 232, 6);
     if (messageFrames > 0 || !isDSiMode())
@@ -562,14 +599,27 @@ static void drawBottom(void)
 
 static void render(void)
 {
+    static unsigned pass;
+    bool top = animation > 0 || (++pass & 1);
+    int screens = top ? 3 : 2;
     artFrame();
     setBrightness(3, -animation / 2);
     sfxUpdate();
-    drawTop();
-    confettiDraw();
+    if (top)
+    {
+        drawTop();
+        confettiDraw();
+    }
     drawBottom();
     confettiDraw();
-    gfxPresent();
+    gfxPresent(screens);
+    renderedFrames++;
+    if (frameCount - fpsStart >= 60)
+    {
+        shownFps = renderedFrames * 60 / (int)(frameCount - fpsStart);
+        renderedFrames = 0;
+        fpsStart = frameCount;
+    }
     if (animation > 0)
         animation--;
 }
@@ -578,6 +628,8 @@ static void changeView(View next)
 {
     if (next != view && next != VIEW_BUSY)
         sfxPlay(SFX_TRANSITION, settings.sound);
+    if (next == VIEW_BUSY)
+        waitReset();
     animation = next == VIEW_BUSY ? 0 : 12;
     view = next;
     focus = 0;
@@ -585,7 +637,7 @@ static void changeView(View next)
 
 static bool tick(void)
 {
-    if (frameCount - drawnFrame >= 12)
+    if (frameCount - drawnFrame >= (downloading ? 2 : 1))
     {
         drawnFrame = frameCount;
         scanKeys();
@@ -599,6 +651,7 @@ static bool tick(void)
             if (point.px >= 28 && point.px < 228 && point.py >= 144 && point.py < 176)
                 cancelRequested = true;
         }
+        waitInput();
         render();
     }
     return !cancelRequested;
@@ -631,7 +684,8 @@ static void transfer(bool download)
     artReset();
     if (download && lastError == NET_OK)
         confettiStart();
-    changeView(download && lastError == NET_OK ? VIEW_DETAIL : VIEW_LIST);
+    giftOpened = false;
+    changeView(download && lastError == NET_OK ? VIEW_GIFT : VIEW_LIST);
     if (download && lastError == NET_OK)
     {
         setTab(0);
@@ -771,7 +825,7 @@ static void run(Action action)
         case ACT_MUSIC:
         case ACT_STYLE:
             if (action == ACT_MUSIC)
-                sfxMusic(settings.music = !settings.music);
+                sfxMusic(settings.music = (settings.music + 1) % 4);
             else
                 settings.carousel = !settings.carousel;
             if (!sdReady || !storageSaveSettings())
@@ -782,7 +836,10 @@ static void run(Action action)
             if (action == ACT_THEME)
                 settings.dark = !settings.dark;
             else
-                settings.sound = (settings.sound + 1) % 3;
+                {
+                settings.sound = (settings.sound + 1) % 4;
+                sfxPlay(SFX_DONE, settings.sound);
+            }
             gfxTheme(settings.dark);
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
@@ -824,7 +881,10 @@ static void run(Action action)
             if (action == ACT_LANGUAGE)
                 settings.language = (settings.language + 1) % LANG_COUNT;
             else
-                settings.sound = (settings.sound + 1) % 3;
+                {
+                settings.sound = (settings.sound + 1) % 4;
+                sfxPlay(SFX_DONE, settings.sound);
+            }
             i18nSetLanguage(settings.language);
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
@@ -901,6 +961,7 @@ int main(int argc, char **argv)
     scanKeys();
     if (sdReady && (keysHeld() & KEY_SELECT))
         libraryLaunch(TWILIGHT_PATH);
+    setCpuClock(true);
     gfxInit();
     if (sdReady)
         storageLoadSettings();
@@ -930,7 +991,7 @@ int main(int argc, char **argv)
         gfxTarget(SCREEN_TOP);
         gfxButton(88, 74 - drop, 80, 40, BLUE, false);
         gfxBold(110, 89 - drop, "GNShop", WHITE, 60);
-        gfxPresent();
+        gfxPresent(3);
     }
     sfxMusic(settings.music);
     changeView(VIEW_HOME);
@@ -971,7 +1032,10 @@ int main(int argc, char **argv)
             continue;
         }
 
-        if (keysHeld() & KEY_TOUCH)
+        if (down & KEY_X)
+            showFps = !showFps;
+
+        if ((keysHeld() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftOpened))
         {
             touchRead(&touch);
             if (down & KEY_TOUCH)
@@ -996,7 +1060,7 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if (keysUp() & KEY_TOUCH)
+        if ((keysUp() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftOpened))
         {
             int swipe = touch.px - startX;
             if (view == VIEW_LIBRARY && settings.carousel && abs(swipe) > 16 && libraryCount)
@@ -1052,6 +1116,16 @@ int main(int argc, char **argv)
             int count = buttons(list);
             if (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
                 sfxPlay(SFX_MOVE, settings.sound);
+            if (view == VIEW_GIFT && !giftOpened)
+            {
+                if (down & (KEY_A | KEY_TOUCH))
+                {
+                    giftOpened = true;
+                    confettiStart();
+                    sfxPlay(SFX_DONE, settings.sound);
+                }
+                continue;
+            }
             if (down & (KEY_UP | KEY_LEFT))
                 focus = (focus + count - 1) % count;
             if (down & (KEY_DOWN | KEY_RIGHT))

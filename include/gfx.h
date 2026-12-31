@@ -39,4 +39,5 @@ void gfxImage(int x, int y, int width, int height, const u16 *pixels);
 void gfxText(int x, int y, const char *text, u16 color, int maxWidth);
 int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines);
 int gfxTextWidth(const char *text);
-void gfxPresent(void);
+void gfxPresent(int screens);
+void gfxImageScaled(int x, int y, int size, int width, int height, const u16 *pixels);

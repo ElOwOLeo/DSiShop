@@ -32,8 +32,9 @@
     X(NO_TARGET, "Copia GNShop como sd:/boot.nds antes de actualizar.", "Copy GNShop as sd:/boot.nds before updating.") \
     X(LIBRARY, "Biblioteca", "Library") X(LIGHT, "Claro", "Light") X(DARK, "Oscuro", "Dark") \
     X(FREE, "Libre en SD:", "SD free:") X(GAMES, "juegos", "games") \
-    X(SFX_OFF, "SFX: no", "SFX: off") X(SFX_MID, "SFX: 50%", "SFX: 50%") X(SFX_HIGH, "SFX: 100%", "SFX: 100%") \
-    X(MUSIC_ON, "Música: sí", "Music: on") X(MUSIC_OFF, "Música: no", "Music: off") \
+    X(SFX_OFF, "SFX: no", "SFX: off") X(SFX_MID, "SFX: medio", "SFX: mid") X(SFX_HIGH, "SFX: alto", "SFX: high") X(SFX_MAX, "SFX: máximo", "SFX: max") \
+    X(MUSIC_OFF, "Música: no", "Music: off") X(MUSIC_LOW, "Música: baja", "Music: low") X(MUSIC_MID, "Música: media", "Music: mid") X(MUSIC_HIGH, "Música: alta", "Music: high") \
+    X(OPEN_GIFT, "¡Toca el regalo o pulsa A!", "Tap the gift or press A!") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(NOT_DSI, "Aviso: no está en modo DSi", "Warning: not in DSi mode")

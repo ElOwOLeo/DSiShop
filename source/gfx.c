@@ -4,6 +4,10 @@
 #include "gfx.h"
 
 #define PIXELS (SCREEN_WIDTH * SCREEN_HEIGHT)
+#define HOT __attribute__((section(".itcm"), long_call, target("arm"), optimize("O3")))
+
+static u16 backdrop[PIXELS] __attribute__((aligned(32)));
+static bool backdropReady;
 
 static u16 buffers[2][PIXELS] __attribute__((aligned(32)));
 static u16 *target = buffers[0];
@@ -38,7 +42,7 @@ void gfxClip(int top, int bottom)
     clipBottom = bottom;
 }
 
-void gfxRect(int x, int y, int width, int height, u16 color)
+HOT void gfxRect(int x, int y, int width, int height, u16 color)
 {
     int left = x + offset < 0 ? 0 : x + offset;
     int right = x + offset + width > SCREEN_WIDTH ? SCREEN_WIDTH : x + offset + width;
@@ -83,6 +87,7 @@ const ThemePalette *theme = &light;
 void gfxTheme(bool useDark)
 {
     theme = useDark ? &dark : &light;
+    backdropReady = false;
 }
 
 static u16 mix(u16 from, u16 to, int step, int steps)
@@ -98,8 +103,13 @@ static u16 mix(u16 from, u16 to, int step, int steps)
 
 void gfxBackground(unsigned frame)
 {
-    for (int row = 0; row < SCREEN_HEIGHT; row += 4)
-        gfxRect(-offset, row, SCREEN_WIDTH, 4, mix(theme->top, theme->bottom, row, SCREEN_HEIGHT));
+    if (!backdropReady)
+    {
+        for (int i = 0; i < PIXELS; i++)
+            backdrop[i] = mix(theme->top, theme->bottom, i / SCREEN_WIDTH, SCREEN_HEIGHT);
+        backdropReady = true;
+    }
+    memcpy(target, backdrop, sizeof(backdrop));
     int drift = frame / 6 % 32;
     for (int y = drift - 32; y < SCREEN_HEIGHT; y += 32)
         for (int x = drift - 32; x < SCREEN_WIDTH; x += 32)
@@ -125,15 +135,29 @@ void gfxButton(int x, int y, int width, int height, u16 color, bool pressed)
     gfxRect(x + 4, top + 1, width - 8, 1, mix(color, 0xFFFF, 1, 3));
 }
 
+HOT void gfxImageScaled(int x, int y, int size, int width, int height, const u16 *pixels)
+{
+    int drawWidth = size ? size : width, drawHeight = size ? size : height;
+    int stepX = (width << 16) / drawWidth, stepY = (height << 16) / drawHeight;
+    x += offset;
+    for (int row = 0; row < drawHeight; row++)
+    {
+        if (y + row < clipTop || y + row >= clipBottom)
+            continue;
+        const u16 *in = pixels + (row * stepY >> 16) * width;
+        u16 *out = target + (y + row) * SCREEN_WIDTH;
+        for (int column = 0; column < drawWidth; column++)
+        {
+            u16 color = in[column * stepX >> 16];
+            if ((color & BIT(15)) && (unsigned)(x + column) < SCREEN_WIDTH)
+                out[x + column] = color;
+        }
+    }
+}
+
 void gfxImage(int x, int y, int width, int height, const u16 *pixels)
 {
-    for (int row = 0; row < height; row++)
-        for (int column = 0; column < width; column++)
-        {
-            u16 color = pixels[row * width + column];
-            if (color & BIT(15))
-                gfxRect(x + column, y + row, 1, 1, color);
-        }
+    gfxImageScaled(x, y, 0, width, height, pixels);
 }
 
 static unsigned nextCodepoint(const char **text)
@@ -161,12 +185,20 @@ int gfxTextWidth(const char *text)
     return width;
 }
 
-static void glyph(int x, int y, unsigned codepoint, u16 color)
+HOT static void glyph(int x, int y, unsigned codepoint, u16 color)
 {
+    x += offset;
+    if (x < 0 || x > SCREEN_WIDTH - 6)
+        return;
     for (int row = 0; row < 10; row++)
-        for (int column = 0; column < 6; column++)
-            if (fontData[codepoint - 32][row] >> column & 1)
-                gfxRect(x + column, y + row, 1, 1, color);
+    {
+        if (y + row < clipTop || y + row >= clipBottom)
+            continue;
+        u16 *out = target + (y + row) * SCREEN_WIDTH + x;
+        for (unsigned bits = fontData[codepoint - 32][row]; bits; bits >>= 1, out++)
+            if (bits & 1)
+                *out = color;
+    }
 }
 
 void gfxText(int x, int y, const char *text, u16 color, int maxWidth)
@@ -227,10 +259,13 @@ int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines)
     return line;
 }
 
-void gfxPresent(void)
+void gfxPresent(int screens)
 {
-    DC_FlushRange(buffers, sizeof(buffers));
+    for (int screen = 0; screen < 2; screen++)
+        if (screens & BIT(screen))
+            DC_FlushRange(buffers[screen], sizeof(buffers[screen]));
     swiWaitForVBlank();
     for (int screen = 0; screen < 2; screen++)
-        dmaCopy(buffers[screen], bgGetGfxPtr(backgrounds[screen]), sizeof(buffers[screen]));
+        if (screens & BIT(screen))
+            dmaCopyWords(3, buffers[screen], bgGetGfxPtr(backgrounds[screen]), sizeof(buffers[screen]));
 }
