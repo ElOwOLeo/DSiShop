@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "maint.h"
+#include "sources.h"
 #include "sync.h"
 
 #define MINIMUM_APP_SIZE 65536
@@ -142,11 +143,15 @@ static void measure(const char *folder, uint64_t *games, uint64_t *saves)
     closedir(directory);
 }
 
+static void measureImages(const char *folder, void *context)
+{
+    measure(folder, context, context);
+}
+
 void usageMeasure(Usage *usage)
 {
     *usage = (Usage){ 0, 0, 0 };
     measure(ROMS_DIR, &usage->games, &usage->saves);
     measure(ROMS_DIR "/saves", &usage->games, &usage->saves);
-    measure(CACHE_DIR "/icons", &usage->cache, &usage->cache);
-    measure(CACHE_DIR "/covers", &usage->cache, &usage->cache);
+    sourcesEachImageFolder(measureImages, &usage->cache);
 }

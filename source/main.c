@@ -10,7 +10,9 @@
 #include "gfx.h"
 #include "gift.h"
 #include "sfx.h"
+#include "sources.h"
 #include "i18n.h"
+#include "keyboard.h"
 #include "lan.h"
 #include "maint.h"
 #include "library.h"
@@ -19,8 +21,8 @@
 #include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED, VIEW_SOURCES, VIEW_SOURCE_DELETE, VIEW_KEYBOARD } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -34,6 +36,8 @@ typedef struct {
 #define LIST_TOP 28
 #define LOW_BATTERY_LEVEL 3
 #define MAX_BUTTONS 12
+#define SOURCE_ROWS 4
+#define SOURCE_ROW_HEIGHT 25
 
 static View view;
 static int tab, selected, scroll, focus, messageFrames;
@@ -58,6 +62,9 @@ static Action saveChoice;
 static SavePaths saves;
 static Usage usage;
 static LanFile received;
+static int settingsPage, sourceSelected, sourceScroll, editIndex, direction = 1;
+static bool editingUrl, swallowInput;
+static char editName[SOURCE_NAME_SIZE], editUrl[SOURCE_URL_SIZE];
 
 static void notify(StringId id)
 {
@@ -243,11 +250,16 @@ static void feature(const Game *game, const char *title, const char *file, bool 
     gfxWrap(12, 134, game ? game->description : file, INK, 232, 4);
 }
 
+static int slide(void)
+{
+    return direction * (animation * animation / 5);
+}
+
 static void drawTop(void)
 {
     gfxTarget(SCREEN_TOP);
     drawBar();
-    gfxOffset(animation * animation / 5);
+    gfxOffset(slide());
     if (view == VIEW_HOME || view == VIEW_LIBRARY)
     {
         int index = view == VIEW_HOME ? 0 : librarySelected;
@@ -257,7 +269,7 @@ static void drawTop(void)
     }
     char text[64], size[24];
     Game *game = current();
-    gfxOffset(animation * animation / 5);
+    gfxOffset(slide());
     if (!game)
         return;
     gfxCard(6, 26, 244, 160, CARD);
@@ -324,15 +336,43 @@ static int buttons(Button *out)
         static char language[32];
         const char *names[LANG_COUNT] = { "Auto", "Español", "English" };
         snprintf(language, sizeof(language), "%s: %s", tr(STR_LANGUAGE), names[settings.language]);
-        out[count++] = (Button){ 12, 24, 112, 30, language, BLUE, ACT_LANGUAGE };
-        out[count++] = (Button){ 132, 24, 112, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
-        out[count++] = (Button){ 12, 62, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
-        out[count++] = (Button){ 132, 62, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
-        out[count++] = (Button){ 12, 100, 112, 28, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
-        out[count++] = (Button){ 132, 100, 112, 28, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
-        out[count++] = (Button){ 12, 134, 140, 28, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
-        out[count++] = (Button){ 156, 134, 88, 28, tr(STR_UTILITIES), BLUE, ACT_UTILS };
+        out[count++] = (Button){ 12, 3, 112, 20, tr(STR_GENERAL), settingsPage ? GRAY : BLUE, ACT_PAGE_GENERAL };
+        out[count++] = (Button){ 132, 3, 112, 20, tr(STR_SYSTEM_TAB), settingsPage ? BLUE : GRAY, ACT_PAGE_SYSTEM };
+        if (!settingsPage)
+        {
+            out[count++] = (Button){ 12, 30, 112, 30, language, BLUE, ACT_LANGUAGE };
+            out[count++] = (Button){ 132, 30, 112, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
+            out[count++] = (Button){ 12, 68, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
+            out[count++] = (Button){ 132, 68, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
+            out[count++] = (Button){ 12, 106, 112, 30, tr(settings.dark ? STR_DARK : STR_LIGHT), theme->muted, ACT_THEME };
+            out[count++] = (Button){ 132, 106, 112, 30, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
+        }
+        else
+        {
+            out[count++] = (Button){ 12, 30, 232, 30, tr(STR_SOURCES), GREEN, ACT_SOURCES };
+            out[count++] = (Button){ 12, 68, 112, 30, tr(STR_UTILITIES), BLUE, ACT_UTILS };
+            out[count++] = (Button){ 132, 68, 112, 30, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
+            out[count++] = (Button){ 12, 106, 232, 30, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
+        }
         out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SOURCES)
+    {
+        out[count++] = (Button){ 4, 122, 80, 22, tr(STR_USE), GREEN, ACT_SOURCE_USE };
+        if (sourceSelected)
+        {
+            out[count++] = (Button){ 88, 122, 80, 22, tr(STR_EDIT), BLUE, ACT_SOURCE_EDIT };
+            out[count++] = (Button){ 172, 122, 80, 22, tr(STR_DELETE), CORAL, ACT_SOURCE_DELETE };
+        }
+        out[count++] = (Button){ 4, 147, 122, 22, tr(STR_ADD), BLUE, ACT_SOURCE_ADD };
+        out[count++] = (Button){ 130, 147, 122, 22, tr(STR_COPY_OFFICIAL), BLUE, ACT_SOURCE_COPY };
+        out[count++] = (Button){ 4, 172, 122, 19, tr(STR_USE_OFFICIAL), AMBER, ACT_SOURCE_OFFICIAL };
+        out[count++] = (Button){ 130, 172, 122, 19, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SOURCE_DELETE)
+    {
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_CANCEL), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_DELETE), CORAL, ACT_SOURCE_ERASE };
     }
     else if (view == VIEW_UPDATE)
     {
@@ -592,6 +632,23 @@ static void removeGame(bool saves)
     notify(ok ? STR_DELETED : STR_WRITE_ERROR);
 }
 
+static void drawSources(void)
+{
+    for (int i = sourceScroll; i < sourceScroll + SOURCE_ROWS && i < sourcesCount(); i++)
+    {
+        int y = 4 + (i - sourceScroll) * SOURCE_ROW_HEIGHT;
+        const Source *source = sourcesGet(i);
+        if (i == sourceSelected)
+            gfxRound(2, y - 2, 252, 26, pulse());
+        gfxCard(4, y, 246, 21, i == sourceSelected ? theme->selected : CARD);
+        gfxBold(10, y + 5, source->name, INK, 88);
+        gfxText(102, y + 5, source->url + 8, GRAY, 130);
+        if (i == sourcesActive())
+            gfxRound(236, y + 6, 8, 8, GREEN);
+    }
+    gfxText(6, 107, tr(STR_TRUST), GRAY, 244);
+}
+
 static void drawBottom(void)
 {
     Button list[MAX_BUTTONS];
@@ -600,7 +657,7 @@ static void drawBottom(void)
     gfxTarget(SCREEN_BOTTOM);
     gfxOffset(0);
     gfxBackground(frameCount);
-    gfxOffset(animation * animation / 5);
+    gfxOffset(slide());
     for (int i = 0; i < count; i++)
     {
         Button *button = &list[i];
@@ -648,7 +705,9 @@ static void drawBottom(void)
         char space[24], line[48];
         formatSize(space, sizeof(space), freeBytes);
         snprintf(line, sizeof(line), "%s %s", tr(STR_FREE), space);
-        gfxText(6, 178, line, GRAY, 250);
+        gfxText(6, 178, line, GRAY, 108);
+        if (sourcesActive())
+            gfxText(120, 178, sourcesGet(sourcesActive())->name, AMBER, 132);
     }
     else if (view == VIEW_DETAIL && game)
     {
@@ -664,10 +723,18 @@ static void drawBottom(void)
     else if (view == VIEW_SETTINGS)
     {
         char builds[48];
-        gfxText(12, 8, tr(STR_SETTINGS), INK, 232);
         snprintf(builds, sizeof(builds), "Build %d / web %d", APP_BUILD, update.build);
-        gfxText(244 - gfxTextWidth(builds), 8, builds, GRAY, 160);
+        gfxText(128 - gfxTextWidth(builds) / 2, 148, builds, GRAY, 200);
     }
+    else if (view == VIEW_SOURCES)
+        drawSources();
+    else if (view == VIEW_SOURCE_DELETE)
+    {
+        gfxWrap(12, 24, tr(STR_ASK_SOURCE_DELETE), CORAL, 232, 3);
+        gfxBold(12, 64, sourcesGet(sourceSelected)->name, INK, 232);
+    }
+    else if (view == VIEW_KEYBOARD)
+        keyboardDraw();
     else if (view == VIEW_LIBRARY)
     {
         libraryPixels = glide(libraryPixels, libraryScroll * 32);
@@ -829,6 +896,11 @@ static void changeView(View next)
 {
     if (next != view && next != VIEW_BUSY)
         sfxPlay(SFX_TRANSITION, settings.sound);
+    static const u8 depth[] = { [VIEW_HOME] = 0, [VIEW_LIST] = 1, [VIEW_LIBRARY] = 1, [VIEW_DETAIL] = 2, [VIEW_SHEET] = 2, [VIEW_SETTINGS] = 2,
+        [VIEW_UPDATE] = 2, [VIEW_GIFT] = 3, [VIEW_CONFIRM] = 3, [VIEW_UTILS] = 3, [VIEW_SOURCES] = 3, [VIEW_SAVES] = 3, [VIEW_ERASE] = 3,
+        [VIEW_REPAIR] = 3, [VIEW_BATTERY] = 4, [VIEW_BUSY] = 4, [VIEW_ERROR] = 4, [VIEW_SAVES_CONFIRM] = 4, [VIEW_ROLLBACK] = 4,
+        [VIEW_STORAGE] = 4, [VIEW_RECEIVED] = 4, [VIEW_SOURCE_DELETE] = 4, [VIEW_KEYBOARD] = 4 };
+    direction = depth[next] < depth[view] ? -1 : 1;
     if (next == VIEW_BUSY)
         waitReset();
     animation = next == VIEW_BUSY ? 0 : 12;
@@ -1077,6 +1149,108 @@ static void receive(void)
     }
 }
 
+static void showSources(void)
+{
+    if (sourceSelected >= sourcesCount())
+        sourceSelected = sourcesCount() - 1;
+    sourceScroll = sourceSelected < SOURCE_ROWS ? 0 : sourceSelected - SOURCE_ROWS + 1;
+    changeView(VIEW_SOURCES);
+}
+
+static bool probeSource(const char *url)
+{
+    downloading = cancelRequested = receiving = false;
+    busyTitle = STR_CHECKING;
+    transferTotal = 0;
+    changeView(VIEW_BUSY);
+    render();
+    NetError error = syncProbe(url, tick);
+    if (error == NET_OK)
+        return true;
+    sfxPlay(SFX_ERROR, settings.sound);
+    notify(errorText(error));
+    return false;
+}
+
+static void switchSource(int index)
+{
+    if (!sourcesSetActive(index))
+        notify(STR_WRITE_ERROR);
+    storageLoadCatalog();
+    artReset();
+    selected = scroll = tab = 0;
+    filter();
+    transfer(false);
+}
+
+static void useSource(int index)
+{
+    if (index && index != sourcesActive() && !probeSource(sourcesGet(index)->url))
+    {
+        showSources();
+        return;
+    }
+    switchSource(index);
+}
+
+static void editSource(int index, const char *name, const char *url)
+{
+    if (index < 0 && sourcesCount() == MAX_SOURCES)
+    {
+        notify(STR_SOURCES_FULL);
+        return;
+    }
+    editIndex = index;
+    editingUrl = false;
+    snprintf(editName, sizeof(editName), "%s", name);
+    snprintf(editUrl, sizeof(editUrl), "%s", url);
+    keyboardOpen(tr(STR_NAME_TITLE), editName, KEYBOARD_TEXT, SOURCE_NAME_SIZE - 1);
+    changeView(VIEW_KEYBOARD);
+}
+
+static void openUrlKeyboard(void)
+{
+    editingUrl = true;
+    keyboardOpen(tr(STR_URL_TITLE), editUrl, KEYBOARD_URL, SOURCE_URL_SIZE - 2);
+    changeView(VIEW_KEYBOARD);
+}
+
+static void acceptKeyboard(void)
+{
+    if (!editingUrl)
+    {
+        if (!sourcesValidName(keyboardText()))
+        {
+            notify(STR_BAD_NAME);
+            return;
+        }
+        snprintf(editName, sizeof(editName), "%s", keyboardText());
+        openUrlKeyboard();
+        return;
+    }
+    char url[SOURCE_URL_SIZE];
+    snprintf(editUrl, sizeof(editUrl), "%s", keyboardText());
+    if (!sourcesNormalize(editUrl, url, sizeof(url)))
+    {
+        notify(STR_BAD_URL);
+        return;
+    }
+    if (!probeSource(url))
+    {
+        openUrlKeyboard();
+        return;
+    }
+    int slot = sourcesSave(editIndex, editName, url);
+    if (slot < 0)
+    {
+        notify(STR_WRITE_ERROR);
+        showSources();
+        return;
+    }
+    sourceSelected = slot;
+    switchSource(slot);
+}
+
 static void run(Action action)
 {
     sfxPlay(action == ACT_BACK ? SFX_BACK : SFX_CONFIRM, settings.sound);
@@ -1095,6 +1269,51 @@ static void run(Action action)
         case ACT_TAB_UPDATES:
             setTab(action - ACT_TAB_ALL);
             break;
+        case ACT_PAGE_GENERAL:
+        case ACT_PAGE_SYSTEM:
+            direction = action == ACT_PAGE_SYSTEM ? 1 : -1;
+            settingsPage = action == ACT_PAGE_SYSTEM;
+            animation = 12;
+            focus = settingsPage;
+            break;
+        case ACT_SOURCES:
+            sourceSelected = sourcesActive();
+            showSources();
+            break;
+        case ACT_SOURCE_USE:
+            useSource(sourceSelected);
+            break;
+        case ACT_SOURCE_OFFICIAL:
+            sourceSelected = 0;
+            useSource(0);
+            break;
+        case ACT_SOURCE_EDIT:
+            editSource(sourceSelected, sourcesGet(sourceSelected)->name, sourcesGet(sourceSelected)->url);
+            break;
+        case ACT_SOURCE_ADD:
+            editSource(-1, "", "https://");
+            break;
+        case ACT_SOURCE_COPY:
+            editSource(-1, "Mirror", sourcesGet(0)->url);
+            break;
+        case ACT_SOURCE_DELETE:
+            changeView(VIEW_SOURCE_DELETE);
+            break;
+        case ACT_SOURCE_ERASE:
+        {
+            bool wasActive = sourceSelected == sourcesActive();
+            bool ok = sourcesRemove(sourceSelected);
+            if (wasActive)
+            {
+                storageLoadCatalog();
+                artReset();
+                selected = scroll = tab = 0;
+                filter();
+            }
+            showSources();
+            notify(ok ? STR_DELETED : STR_WRITE_ERROR);
+            break;
+        }
         case ACT_UTILS:
             openUtilities();
             break;
@@ -1237,8 +1456,10 @@ static void run(Action action)
         case ACT_BACK:
             if (view == VIEW_BATTERY)
                 changeView(batteryReturn);
-            else if (view == VIEW_UTILS)
+            else if (view == VIEW_UTILS || view == VIEW_SOURCES)
                 changeView(VIEW_SETTINGS);
+            else if (view == VIEW_SOURCE_DELETE)
+                showSources();
             else if (view == VIEW_SAVES || view == VIEW_REPAIR)
                 changeView(toolReturn);
             else if (view == VIEW_SAVES_CONFIRM)
@@ -1335,6 +1556,13 @@ static void tap(int x, int y)
         play(library[librarySelected].file);
         return;
     }
+    int row = sourceScroll + (y - 4) / SOURCE_ROW_HEIGHT;
+    if (view == VIEW_SOURCES && y >= 4 && y < 4 + SOURCE_ROWS * SOURCE_ROW_HEIGHT && row < sourcesCount())
+    {
+        sourceSelected = row;
+        sfxPlay(SFX_MOVE, settings.sound);
+        return;
+    }
     int index = scroll + (y - LIST_TOP) / ROW_HEIGHT;
     if (view == VIEW_LIST && x < 246 && y >= LIST_TOP && y < LIST_TOP + ROWS * ROW_HEIGHT && index < visibleCount)
     {
@@ -1359,7 +1587,10 @@ int main(int argc, char **argv)
     setCpuClock(true);
     gfxInit();
     if (sdReady)
+    {
         storageLoadSettings();
+        sourcesLoad();
+    }
     gfxTheme(settings.dark, settings.accent);
     pmSetSleepAllowed(false);
     i18nSetLanguage(settings.language);
@@ -1429,6 +1660,29 @@ int main(int argc, char **argv)
 
         if (down & KEY_X)
             showFps = !showFps;
+
+        if (swallowInput)
+        {
+            swallowInput = keysHeld() & (KEY_TOUCH | KEY_A | KEY_B | KEY_START | KEY_SELECT);
+            continue;
+        }
+
+        if (view == VIEW_KEYBOARD)
+        {
+            KeyboardResult result = keyboardInput(down, repeat);
+            if (result != KEYBOARD_EDITING)
+            {
+                sfxPlay(result == KEYBOARD_ACCEPTED ? SFX_CONFIRM : SFX_BACK, settings.sound);
+                swallowInput = true;
+                if (result == KEYBOARD_ACCEPTED)
+                    acceptKeyboard();
+                else
+                    showSources();
+            }
+            else if (down & (KEY_TOUCH | KEY_B))
+                sfxPlay(SFX_MOVE, settings.sound);
+            continue;
+        }
 
         if ((keysHeld() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftRevealed()))
         {
@@ -1505,6 +1759,26 @@ int main(int argc, char **argv)
             else if ((down & KEY_A) && librarySelected < libraryCount)
                 play(library[librarySelected].file);
         }
+        else if (view == VIEW_SOURCES)
+        {
+            if (repeat & (KEY_UP | KEY_DOWN))
+            {
+                int next = sourceSelected + (repeat & KEY_UP ? -1 : 1);
+                if (next >= 0 && next < sourcesCount())
+                {
+                    sourceSelected = next;
+                    sfxPlay(SFX_MOVE, settings.sound);
+                }
+                if (sourceSelected < sourceScroll)
+                    sourceScroll = sourceSelected;
+                if (sourceSelected >= sourceScroll + SOURCE_ROWS)
+                    sourceScroll = sourceSelected - SOURCE_ROWS + 1;
+            }
+            if (down & KEY_B)
+                run(ACT_BACK);
+            else if (down & KEY_A)
+                run(ACT_SOURCE_USE);
+        }
         else if (view == VIEW_LIST)
         {
             if (down & KEY_B)
@@ -1535,6 +1809,11 @@ int main(int argc, char **argv)
                     touchRead(&point);
                 if ((down & KEY_A) || ((down & KEY_TOUCH) && giftHit(point.px, point.py)))
                     giftOpen();
+                continue;
+            }
+            if (view == VIEW_SETTINGS && (down & (KEY_L | KEY_R)))
+            {
+                run(settingsPage ? ACT_PAGE_GENERAL : ACT_PAGE_SYSTEM);
                 continue;
             }
             if (down & (KEY_UP | KEY_LEFT))

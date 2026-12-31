@@ -65,6 +65,26 @@
     X(LAN, "Receptor LAN", "LAN receiver") \
     X(LAN_WAIT, "Esperando envío...", "Waiting for a file...") \
     X(RECEIVED, "Archivo recibido", "File received") \
+    X(GENERAL, "General", "General") \
+    X(SYSTEM_TAB, "Sistema y red", "System & network") \
+    X(SOURCES, "Fuentes de tienda", "Store sources") \
+    X(USE, "Usar", "Use") \
+    X(EDIT, "Editar", "Edit") \
+    X(ADD, "Nueva fuente", "New source") \
+    X(COPY_OFFICIAL, "Copiar oficial", "Copy official") \
+    X(USE_OFFICIAL, "Volver a oficial", "Use official") \
+    X(NAME_TITLE, "Nombre de la fuente", "Source name") \
+    X(URL_TITLE, "URL base (https://)", "Base URL (https://)") \
+    X(BAD_URL, "URL no válida: usa https://", "Invalid URL: use https://") \
+    X(BAD_NAME, "Escribe un nombre sin |", "Type a name without |") \
+    X(CHECKING, "Probando fuente...", "Testing source...") \
+    X(ASK_SOURCE_DELETE, "¿Borrar esta fuente?", "Delete this source?") \
+    X(TRUST, "Usa solo fuentes de confianza", "Only use sources you trust") \
+    X(SOURCES_FULL, "No caben más fuentes", "No room for more sources") \
+    X(SHIFT, "Mayús", "Shift") \
+    X(SPACE, "Espacio", "Space") \
+    X(WIPE, "Limpiar", "Clear") \
+    X(ACCEPT, "Aceptar", "Accept") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \

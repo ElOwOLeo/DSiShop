@@ -5,6 +5,7 @@
 
 #include <mbedtls/sha256.h>
 
+#include "sources.h"
 #include "sync.h"
 
 #define MARGIN (2 * 1024 * 1024)
@@ -252,6 +253,27 @@ NetError syncResume(const char *relative, const char *part, uint32_t size, const
     return error;
 }
 
+static const char *sourceUrl(const char *relative)
+{
+    static char url[384];
+    snprintf(url, sizeof(url), "%s%s", strncmp(relative, "https://", 8) ? sourcesBaseUrl() : "", relative);
+    return url;
+}
+
+NetError syncProbe(const char *baseUrl, NetTick tick)
+{
+    char url[384];
+    NetError error = netStart(tick);
+    if (error != NET_OK)
+        return error;
+    snprintf(url, sizeof(url), "%scatalog.json", baseUrl);
+    error = syncFetch(url, CACHE_DIR "/probe.json", 256 * 1024, NULL, tick);
+    if (error == NET_OK && !storageCatalogValid(CACHE_DIR "/probe.json"))
+        error = NET_CORRUPT;
+    remove(CACHE_DIR "/probe.json");
+    return error;
+}
+
 static bool replace(const char *source, const char *destination)
 {
     char backup[192];
@@ -270,9 +292,11 @@ static bool replace(const char *source, const char *destination)
 
 static NetError syncImage(const char *kind, const char *id, const char *relative, const char *hash, uint32_t size, NetTick tick)
 {
-    char path[160], hashPath[160], temporary[168], known[16] = "";
-    snprintf(path, sizeof(path), CACHE_DIR "/%s/%s.bin", kind, id);
-    snprintf(hashPath, sizeof(hashPath), CACHE_DIR "/%s/%s.hash", kind, id);
+    char path[192], hashPath[192], temporary[200], known[16] = "", name[96];
+    snprintf(name, sizeof(name), "%s/%s.bin", kind, id);
+    sourcesCachePath(path, sizeof(path), name);
+    snprintf(name, sizeof(name), "%s/%s.hash", kind, id);
+    sourcesCachePath(hashPath, sizeof(hashPath), name);
     snprintf(temporary, sizeof(temporary), "%s.tmp", path);
     FILE *file = fopen(hashPath, "r");
     if (file)
@@ -282,7 +306,7 @@ static NetError syncImage(const char *kind, const char *id, const char *relative
     }
     if (!strcmp(known, hash) && access(path, F_OK) == 0)
         return NET_OK;
-    NetError error = syncFetch(relative, temporary, size, NULL, tick);
+    NetError error = syncFetch(sourceUrl(relative), temporary, size, NULL, tick);
     if (error != NET_OK)
         return error;
     if (transferred != size || !replace(temporary, path))
@@ -304,10 +328,13 @@ NetError syncStore(NetTick tick)
     NetError error = netStart(tick);
     if (error != NET_OK)
         return error;
-    error = syncFetch("catalog.json", CACHE_DIR "/catalog.new", 256 * 1024, NULL, tick);
+    char fresh[192], catalog[192];
+    sourcesCachePath(fresh, sizeof(fresh), "catalog.new");
+    sourcesCachePath(catalog, sizeof(catalog), "catalog.json");
+    error = syncFetch(sourceUrl("catalog.json"), fresh, 256 * 1024, NULL, tick);
     if (error != NET_OK)
         return error;
-    if (!storageCatalogValid(CACHE_DIR "/catalog.new") || !replace(CACHE_DIR "/catalog.new", CACHE_DIR "/catalog.json"))
+    if (!storageCatalogValid(fresh) || !replace(fresh, catalog))
         return NET_CORRUPT;
     storageLoadCatalog();
     for (int i = 0; i < gameCount; i++)
@@ -333,7 +360,7 @@ NetError syncDownload(const Game *game, NetTick tick)
         existing = 0;
     if (storageFreeBytes() < (uint64_t)game->size - existing + MARGIN)
         return NET_SPACE;
-    NetError error = syncResume(game->ndsPath, part, game->size, game->crc32, game->sha256[0] ? game->sha256 : NULL, tick);
+    NetError error = syncResume(sourceUrl(game->ndsPath), part, game->size, game->crc32, game->sha256[0] ? game->sha256 : NULL, tick);
     if (error != NET_OK)
         return error;
     return replace(part, path) && storageRecordInstall(game) ? NET_OK : NET_WRITE;

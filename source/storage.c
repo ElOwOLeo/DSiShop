@@ -9,12 +9,12 @@
 
 #include <fat.h>
 
+#include "sources.h"
 #include "storage.h"
 #include "vendor/cJSON.h"
 
 #define INSTALLED_PATH STORE_DIR "/installed.json"
 #define CONFIG_PATH STORE_DIR "/config.json"
-#define CATALOG_PATH CACHE_DIR "/catalog.json"
 #define MAX_JSON_BYTES (256 * 1024)
 
 Game games[MAX_GAMES];
@@ -121,7 +121,9 @@ static void applyInstalled(Game *game, const cJSON *installed)
 bool storageLoadCatalog(void)
 {
     gameCount = 0;
-    cJSON *catalog = readJson(CATALOG_PATH);
+    char path[192];
+    sourcesCachePath(path, sizeof(path), "catalog.json");
+    cJSON *catalog = readJson(path);
     const cJSON *list = cJSON_GetObjectItemCaseSensitive(catalog, "games");
     bool ok = cJSON_IsArray(list) && numberOf(catalog, "schema_version") == 1;
     cJSON *installed = readJson(INSTALLED_PATH);
@@ -204,7 +206,7 @@ bool storageDeleteGame(const Game *game)
     return ok;
 }
 
-static void clearDirectory(const char *path)
+static void clearDirectory(const char *path, void *context)
 {
     DIR *directory = opendir(path);
     if (!directory)
@@ -222,14 +224,14 @@ static void clearDirectory(const char *path)
 
 void storageClearCache(void)
 {
-    clearDirectory(CACHE_DIR "/icons");
-    clearDirectory(CACHE_DIR "/covers");
+    sourcesEachImageFolder(clearDirectory, NULL);
 }
 
 bool storageLoadImage(const char *kind, const char *id, uint16_t *pixels, int count)
 {
-    char path[160];
-    snprintf(path, sizeof(path), CACHE_DIR "/%s/%s.bin", kind, id);
+    char path[192], name[96];
+    snprintf(name, sizeof(name), "%s/%s.bin", kind, id);
+    sourcesCachePath(path, sizeof(path), name);
     FILE *file = fopen(path, "rb");
     if (!file)
         return false;
