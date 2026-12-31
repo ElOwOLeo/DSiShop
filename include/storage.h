@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
     Language language;
     bool sound;
+    bool dark;
 } Settings;
 
 typedef struct {
@@ -38,6 +39,7 @@ typedef struct {
     uint32_t size;
     char url[200];
     char sha256[65];
+    char notes[96];
 } UpdateInfo;
 
 extern Game games[MAX_GAMES];

@@ -42,6 +42,8 @@ void sfxInit(void)
     note(SFX_DONE, 784, NOTE, 8000);
     note(SFX_ERROR, 280, NOTE, 8000);
     note(SFX_ERROR, 210, NOTE, 8000);
+    note(SFX_CHIME, 1568, NOTE, 6000);
+    note(SFX_CHIME, 2093, NOTE * 2, 6000);
     DC_FlushRange(samples, sizeof(samples));
 }
 

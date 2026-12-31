@@ -163,6 +163,7 @@ void storageLoadSettings(void)
         if (!strcmp(stringOf(json, "language"), languageNames[i]))
             settings.language = i;
     settings.sound = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "sound"));
+    settings.dark = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "dark"));
     cJSON_Delete(json);
 }
 
@@ -171,6 +172,7 @@ bool storageSaveSettings(void)
     cJSON *json = cJSON_CreateObject();
     cJSON_AddStringToObject(json, "language", languageNames[settings.language]);
     cJSON_AddBoolToObject(json, "sound", settings.sound);
+    cJSON_AddBoolToObject(json, "dark", settings.dark);
     bool ok = writeJson(CONFIG_PATH, json);
     cJSON_Delete(json);
     return ok;
@@ -270,6 +272,7 @@ bool storageReadUpdate(const char *path, UpdateInfo *info)
     cJSON *json = readJson(path);
     info->build = numberOf(json, "build");
     info->size = numberOf(json, "size");
+    snprintf(info->notes, sizeof(info->notes), "%s", stringOf(json, "notes"));
     snprintf(info->url, sizeof(info->url), "%s", stringOf(json, "url"));
     snprintf(info->sha256, sizeof(info->sha256), "%s", stringOf(json, "sha256"));
     cJSON_Delete(json);

@@ -68,10 +68,61 @@ void gfxRound(int x, int y, int width, int height, u16 color)
     gfxRect(x, y + 4, width, height - 8, color);
 }
 
+static const ThemePalette light = {
+    COLOR(244, 248, 252), COLOR(221, 234, 248), COLOR(206, 222, 242), COLOR(255, 255, 255), COLOR(214, 226, 242), COLOR(199, 214, 232),
+    COLOR(30, 41, 59), COLOR(100, 116, 139), COLOR(14, 165, 233), COLOR(218, 242, 255), COLOR(16, 185, 129), COLOR(99, 102, 241),
+    COLOR(240, 140, 0), COLOR(230, 75, 70), COLOR(14, 140, 220), COLOR(14, 165, 233) };
+
+static const ThemePalette dark = {
+    COLOR(17, 24, 39), COLOR(30, 41, 59), COLOR(44, 58, 82), COLOR(31, 41, 55), COLOR(51, 65, 85), COLOR(10, 14, 24),
+    COLOR(241, 245, 249), COLOR(148, 163, 184), COLOR(56, 189, 248), COLOR(40, 68, 96), COLOR(5, 150, 105), COLOR(129, 140, 248),
+    COLOR(217, 119, 6), COLOR(220, 70, 70), COLOR(2, 132, 199), COLOR(12, 74, 110) };
+
+const ThemePalette *theme = &light;
+
+void gfxTheme(bool useDark)
+{
+    theme = useDark ? &dark : &light;
+}
+
+static u16 mix(u16 from, u16 to, int step, int steps)
+{
+    int result = BIT(15);
+    for (int shift = 0; shift < 15; shift += 5)
+    {
+        int a = from >> shift & 31, b = to >> shift & 31;
+        result |= (a + (b - a) * step / steps) << shift;
+    }
+    return result;
+}
+
+void gfxBackground(unsigned frame)
+{
+    for (int row = 0; row < SCREEN_HEIGHT; row += 4)
+        gfxRect(-offset, row, SCREEN_WIDTH, 4, mix(theme->top, theme->bottom, row, SCREEN_HEIGHT));
+    int drift = frame / 6 % 32;
+    for (int y = drift - 32; y < SCREEN_HEIGHT; y += 32)
+        for (int x = drift - 32; x < SCREEN_WIDTH; x += 32)
+        {
+            gfxRect(x - offset + 1, y, 1, 3, theme->pattern);
+            gfxRect(x - offset, y + 1, 3, 1, theme->pattern);
+        }
+}
+
 void gfxCard(int x, int y, int width, int height, u16 color)
 {
-    gfxRound(x + 1, y + 2, width, height, SHADOW);
-    gfxRound(x, y, width, height, color);
+    gfxRound(x + 2, y + 2, width, height, theme->shadow);
+    gfxRound(x, y, width, height, theme->border);
+    gfxRound(x + 1, y + 1, width - 2, height - 2, color);
+}
+
+void gfxButton(int x, int y, int width, int height, u16 color, bool pressed)
+{
+    u16 shade = mix(color, BIT(15), 1, 3);
+    int top = y + (pressed ? 2 : 0);
+    gfxRound(x, y + 3, width, height - 3, shade);
+    gfxRound(x, top, width, height - 3, color);
+    gfxRect(x + 4, top + 1, width - 8, 1, mix(color, 0xFFFF, 1, 3));
 }
 
 void gfxImage(int x, int y, int width, int height, const u16 *pixels)
@@ -124,6 +175,12 @@ void gfxText(int x, int y, const char *text, u16 color, int maxWidth)
         glyph(x, y, nextCodepoint(&text), color);
 }
 
+void gfxBold(int x, int y, const char *text, u16 color, int maxWidth)
+{
+    gfxText(x, y, text, color, maxWidth);
+    gfxText(x + 1, y, text, color, maxWidth);
+}
+
 int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines)
 {
     int perLine = width / 6;
@@ -141,8 +198,28 @@ int gfxWrap(int x, int y, const char *text, u16 color, int width, int maxLines)
         }
         if (*cursor && *cursor != ' ' && space)
             end = space;
-        for (int column = x; text < end; column += 6)
+        const char *rest = end;
+        while (*rest == ' ')
+            rest++;
+        bool cut = line == maxLines - 1 && *rest;
+        if (cut)
+        {
+            const char *scan = text, *limit = text, *word = NULL;
+            for (int count = 0; scan < end && count <= perLine - 3; count++)
+            {
+                if (*scan == ' ')
+                    word = scan;
+                limit = scan;
+                nextCodepoint(&scan);
+            }
+            if (scan < end)
+                end = word ? word : limit;
+        }
+        int column = x;
+        for (; text < end; column += 6)
             glyph(column, y + line * 11, nextCodepoint(&text), color);
+        if (cut)
+            gfxText(column, y + line * 11, "...", color, 18);
         while (*text == ' ')
             text++;
         line++;

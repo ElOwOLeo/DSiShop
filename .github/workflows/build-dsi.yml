@@ -33,10 +33,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'CODE'
-          import hashlib, json, os
+          import hashlib, json, os, subprocess
           data = open("GNShop.nds", "rb").read()
           info = {"build": int(os.environ["GITHUB_RUN_NUMBER"]), "url": "update/GNShop.nds", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-          json.dump(info, open("version.json", "w"))
+          subject = subprocess.run(["git", "log", "-1", "--format=%s"], capture_output=True, text=True).stdout
+          info["notes"] = "".join(c for c in subject.strip() if c.isprintable())[:80]
+          json.dump(info, open("version.json", "w"), ensure_ascii=False)
           CODE
           gh release view app >/dev/null 2>&1 || gh release create app --title "GNShop" --notes "Latest GNShop build" --target "$GITHUB_SHA"
           gh release upload app GNShop.nds version.json --clobber
