@@ -33,6 +33,7 @@ typedef struct {
 #define ROWS 4
 #define LIST_TOP 28
 #define LOW_BATTERY_LEVEL 3
+#define MAX_BUTTONS 12
 
 static View view;
 static int tab, selected, scroll, focus, messageFrames;
@@ -593,7 +594,7 @@ static void removeGame(bool saves)
 
 static void drawBottom(void)
 {
-    Button list[8];
+    Button list[MAX_BUTTONS];
     int count = buttons(list);
     Game *game = current();
     gfxTarget(SCREEN_BOTTOM);
@@ -1305,7 +1306,7 @@ static void moveSelection(int step)
 
 static void tap(int x, int y)
 {
-    Button list[8];
+    Button list[MAX_BUTTONS];
     int count = buttons(list);
     for (int i = 0; i < count; i++)
         if (x >= list[i].x && x < list[i].x + list[i].width && y >= list[i].y && y < list[i].y + list[i].height)
@@ -1523,7 +1524,7 @@ int main(int argc, char **argv)
         }
         else
         {
-            Button list[8];
+            Button list[MAX_BUTTONS];
             int count = buttons(list);
             if (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
                 sfxPlay(SFX_MOVE, settings.sound);
