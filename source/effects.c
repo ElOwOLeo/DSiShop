@@ -23,11 +23,11 @@ void confettiDraw(void)
     if (!life)
         return;
     life--;
-    const u16 colors[4] = { AMBER, CORAL, BLUE, GREEN };
+    const u16 colors[6] = { AMBER, CORAL, BLUE, GREEN, COLOR(250, 204, 21), COLOR(236, 72, 153) };
     for (int i = 0; i < PIECES; i++)
     {
         y[i] += speed[i];
-        gfxRect(x[i] + ((y[i] >> 4) + i) % 5, y[i] / 4, 3, i % 2 ? 5 : 3, colors[i % 4]);
+        gfxRect(x[i] + ((y[i] >> 4) + i) % 5, y[i] / 4, 3, i % 2 ? 5 : 3, colors[i % 6]);
     }
 }
 

@@ -35,6 +35,8 @@
     X(SFX_OFF, "SFX: no", "SFX: off") X(SFX_MID, "SFX: medio", "SFX: mid") X(SFX_HIGH, "SFX: alto", "SFX: high") X(SFX_MAX, "SFX: máximo", "SFX: max") \
     X(MUSIC_OFF, "Música: no", "Music: off") X(MUSIC_LOW, "Música: baja", "Music: low") X(MUSIC_MID, "Música: media", "Music: mid") X(MUSIC_HIGH, "Música: alta", "Music: high") \
     X(OPEN_GIFT, "¡Toca el regalo o pulsa A!", "Tap the gift or press A!") \
+    X(PLAY_NOW, "Jugar ahora", "Play now") X(CONTINUE, "Continuar", "Continue") \
+    X(LOW_BATTERY, "Batería baja, ¿continuar igual?", "Low battery, continue anyway?") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \

@@ -11,7 +11,8 @@
 #define BEAT (MUSIC_RATE * 2 / 5)
 #define LOOP (BEAT * 16)
 
-static s16 samples[SFX_COUNT][NOTE * 3] __attribute__((aligned(32)));
+static s16 samples[SFX_FANFARE][NOTE * 3] __attribute__((aligned(32)));
+static s16 fanfare[NOTE * 8] __attribute__((aligned(32)));
 static s16 music[LOOP] __attribute__((aligned(32)));
 static int lengths[SFX_COUNT];
 static int voice = -1, song = -1, duck;
@@ -27,9 +28,14 @@ static int saturate(int value)
     return value < 0 ? -level : level;
 }
 
+static s16 *bufferFor(Sfx effect)
+{
+    return effect == SFX_FANFARE ? fanfare : samples[effect];
+}
+
 static void note(Sfx effect, int frequency, int length, int volume)
 {
-    s16 *out = samples[effect] + lengths[effect];
+    s16 *out = bufferFor(effect) + lengths[effect];
     int attack = length / 16;
     u32 phase = 0;
     for (int i = 0; i < length; i++)
@@ -91,8 +97,13 @@ void sfxInit(void)
     note(SFX_ERROR, 830, NOTE, 30000);
     note(SFX_CHIME, 2093, NOTE, 30000);
     note(SFX_CHIME, 2637, NOTE * 2, 30000);
+    note(SFX_FANFARE, 1047, NOTE, 30000);
+    note(SFX_FANFARE, 1319, NOTE, 30000);
+    note(SFX_FANFARE, 1568, NOTE, 30000);
+    note(SFX_FANFARE, 2093, NOTE * 5, 30000);
     compose();
     DC_FlushRange(samples, sizeof(samples));
+    DC_FlushRange(fanfare, sizeof(fanfare));
     DC_FlushRange(music, sizeof(music));
 }
 
@@ -137,7 +148,9 @@ void sfxPlay(Sfx effect, int level)
     if (effect == SFX_MOVE)
         lastMove = frameCount;
     quiet();
-    voice = soundPlaySample(samples[effect], SoundFormat_16Bit, lengths[effect] * 2, RATE, effectLevels[level & 3], 64, false, 0);
+    if (effect == SFX_FANFARE)
+        duck *= 2;
+    voice = soundPlaySample(bufferFor(effect), SoundFormat_16Bit, lengths[effect] * 2, RATE, effectLevels[level & 3], 64, false, 0);
 }
 
 void sfxNote(int index, int level)

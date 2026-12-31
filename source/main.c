@@ -8,6 +8,7 @@
 #include "art.h"
 #include "effects.h"
 #include "gfx.h"
+#include "gift.h"
 #include "sfx.h"
 #include "i18n.h"
 #include "library.h"
@@ -16,8 +17,8 @@
 #include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -29,6 +30,7 @@ typedef struct {
 #define ROW_HEIGHT 36
 #define ROWS 4
 #define LIST_TOP 28
+#define LOW_BATTERY_LEVEL 3
 
 static View view;
 static int tab, selected, scroll, focus, messageFrames;
@@ -118,7 +120,9 @@ static char sheetFile[64];
 static View sheetReturn;
 static int shownFps, renderedFrames;
 static unsigned fpsStart;
-static bool showFps, giftOpened;
+static bool showFps, batteryAccepted;
+static View batteryReturn;
+static Action pendingAction;
 static View settingsReturn = VIEW_LIST;
 static int animation;
 
@@ -155,6 +159,12 @@ static const Game *gameForFile(const char *file)
     return NULL;
 }
 
+static bool batteryLow(void)
+{
+    unsigned state = pmGetBatteryState();
+    return PM_BATT_LEVEL(state) <= LOW_BATTERY_LEVEL && !(state & PM_BATT_CHARGING);
+}
+
 static void drawBar(void)
 {
     char text[16];
@@ -182,10 +192,12 @@ static void drawBar(void)
         snprintf(text, sizeof(text), "%02d:%02d", local->tm_hour % 24, local->tm_min % 60);
         gfxText(198, 5, text, WHITE, 30);
     }
-    gfxRect(232, 6, 18, 9, WHITE);
-    gfxRect(250, 8, 2, 5, WHITE);
+    bool alarm = view == VIEW_BATTERY && (frameCount & 16);
+    u16 frame = alarm ? CORAL : WHITE;
+    gfxRect(232, 6, 18, 9, frame);
+    gfxRect(250, 8, 2, 5, frame);
     gfxRect(233, 7, 16, 7, CYAN);
-    gfxRect(234, 8, level > 15 ? 14 : level * 14 / 15, 5, battery & PM_BATT_CHARGING ? AMBER : level <= 3 ? CORAL : WHITE);
+    gfxRect(234, 8, level > 15 ? 14 : level * 14 / 15, 5, battery & PM_BATT_CHARGING ? AMBER : level <= LOW_BATTERY_LEVEL ? CORAL : WHITE);
     if (showFps)
     {
         snprintf(text, sizeof(text), "%d fps", shownFps);
@@ -309,9 +321,14 @@ static int buttons(Button *out)
     }
     else if (view == VIEW_BUSY)
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_CANCEL), CORAL, ACT_BACK };
-    else if (view == VIEW_GIFT && giftOpened)
+    else if (view == VIEW_BATTERY)
     {
-        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_PLAY), GREEN, ACT_PLAY };
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_CANCEL), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_CONTINUE), AMBER, ACT_FORCE };
+    }
+    else if (view == VIEW_GIFT && giftRevealed())
+    {
+        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_PLAY_NOW), GREEN, ACT_PLAY };
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_SHEET)
@@ -654,22 +671,14 @@ static void drawBottom(void)
         gfxBold(12, 20, sheetFile, INK, 232);
     else if (view == VIEW_GIFT && current())
     {
-        int bounce = giftOpened ? 0 : abs((int)(frameCount % 32) - 16) / 2;
-        gfxBold(12, 12, current()->name, INK, 232);
-        if (giftOpened)
-        {
-            const u16 *icon = artIcon(current()->id, current()->file);
-            gfxCard(92, 24, 72, 72, CARD);
-            scaled(96, 28, 64, icon);
-        }
-        else
-        {
-            gfxCard(88, 70 - bounce, 80, 60, CORAL);
-            gfxRect(122, 70 - bounce, 12, 60, AMBER);
-            gfxRound(104, 58 - bounce, 48, 14, AMBER);
-            gfxText(48, 160, tr(STR_OPEN_GIFT), INK, 200);
-        }
+        const u16 *icon = artIcon(current()->id, current()->file);
+        gfxBold(12, 6, current()->name, INK, 232);
+        giftDraw(icon);
+        if (!giftStarted())
+            gfxText(48, 164, tr(STR_OPEN_GIFT), INK, 200);
     }
+    else if (view == VIEW_BATTERY)
+        gfxWrap(12, 40, tr(STR_LOW_BATTERY), CORAL, 232, 3);
     else if (view == VIEW_ERROR)
         gfxWrap(12, 24, tr(errorText(lastError)), CORAL, 232, 6);
     if (messageFrames > 0 || !isDSiMode())
@@ -694,7 +703,7 @@ static void render(void)
     bool top = animation > 0 || (++pass & 1);
     int screens = top ? 3 : 2;
     artFrame();
-    setBrightness(3, -animation / 2);
+    setBrightness(3, (view == VIEW_GIFT ? giftGlow() : 0) - animation / 2);
     sfxUpdate();
     if (top)
     {
@@ -774,9 +783,7 @@ static void transfer(bool download)
     filter();
     sfxPlay(lastError == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
     artReset();
-    if (download && lastError == NET_OK)
-        confettiStart();
-    giftOpened = false;
+    giftReset();
     changeView(download && lastError == NET_OK ? VIEW_GIFT : VIEW_LIST);
     if (download && lastError == NET_OK)
     {
@@ -883,12 +890,26 @@ static void openStore(void)
 static void run(Action action)
 {
     sfxPlay(action == ACT_BACK ? SFX_BACK : SFX_CONFIRM, settings.sound);
+    bool writes = action == ACT_PRIMARY || action == ACT_INSTALL || (action == ACT_RETRY && downloading);
+    if (writes && !batteryAccepted && batteryLow())
+    {
+        pendingAction = action;
+        batteryReturn = view;
+        changeView(VIEW_BATTERY);
+        return;
+    }
     switch (action)
     {
         case ACT_TAB_ALL:
         case ACT_TAB_INSTALLED:
         case ACT_TAB_UPDATES:
             setTab(action - ACT_TAB_ALL);
+            break;
+        case ACT_FORCE:
+            changeView(batteryReturn);
+            batteryAccepted = true;
+            run(pendingAction);
+            batteryAccepted = false;
             break;
         case ACT_RELOAD:
             transfer(false);
@@ -964,7 +985,9 @@ static void run(Action action)
             changeView(VIEW_CONFIRM);
             break;
         case ACT_BACK:
-            if (view == VIEW_SHEET)
+            if (view == VIEW_BATTERY)
+                changeView(batteryReturn);
+            else if (view == VIEW_SHEET)
                 changeView(sheetReturn);
             else if (view == VIEW_ERASE)
                 changeView(VIEW_SHEET);
@@ -1148,7 +1171,7 @@ int main(int argc, char **argv)
         if (down & KEY_X)
             showFps = !showFps;
 
-        if ((keysHeld() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftOpened))
+        if ((keysHeld() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftRevealed()))
         {
             touchRead(&touch);
             if (down & KEY_TOUCH)
@@ -1173,7 +1196,7 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if ((keysUp() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftOpened))
+        if ((keysUp() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftRevealed()))
         {
             int swipe = touch.px - startX;
             if (view == VIEW_LIBRARY && settings.carousel && abs(swipe) > 16 && libraryCount)
@@ -1246,14 +1269,13 @@ int main(int argc, char **argv)
             int count = buttons(list);
             if (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
                 sfxPlay(SFX_MOVE, settings.sound);
-            if (view == VIEW_GIFT && !giftOpened)
+            if (view == VIEW_GIFT && !giftRevealed())
             {
-                if (down & (KEY_A | KEY_TOUCH))
-                {
-                    giftOpened = true;
-                    confettiStart();
-                    sfxPlay(SFX_DONE, settings.sound);
-                }
+                touchPosition point = { 0 };
+                if (down & KEY_TOUCH)
+                    touchRead(&point);
+                if ((down & KEY_A) || ((down & KEY_TOUCH) && giftHit(point.px, point.py)))
+                    giftOpen();
                 continue;
             }
             if (down & (KEY_UP | KEY_LEFT))
