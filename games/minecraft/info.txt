@@ -1,4 +1,4 @@
-id=ds
+id=minecraft
 name=CraftDSi
 author=ElOwOLeo
 version=1.1
