@@ -1,0 +1,7 @@
+id=ultima-baliza
+name=Última Baliza
+author=ElOwOLeo
+version=v1.0
+version_code=1
+file=ultima-baliza.nds
+description=Defiende el último faro del enjambre abisal en un arcade vertical a dos pantallas. Dispara, esquiva con impulso, lanza pulsos, elige mejoras y vence a tres leviatanes en 12 oleadas.
