@@ -17,6 +17,17 @@ typedef struct {
     uint64_t cache;
 } Usage;
 
+typedef struct {
+    Usage usage;
+    uint64_t freeBytes;
+    char address[16];
+    int batteryLevel;
+    bool charging;
+    bool online;
+    bool hasBackup;
+} SystemInfo;
+
+void systemMeasure(SystemInfo *info);
 bool fileExists(const char *path);
 bool fileCopy(const char *source, const char *destination);
 bool fileSwap(const char *source, const char *destination);

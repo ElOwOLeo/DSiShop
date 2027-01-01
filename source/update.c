@@ -32,6 +32,11 @@ static bool hasMarker(const char *path)
     return found;
 }
 
+bool updateValidImage(const char *path)
+{
+    return hasMarker(path);
+}
+
 const char *updateTarget(const char *self)
 {
     if (hasMarker(BOOT_PATH))

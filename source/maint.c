@@ -5,11 +5,15 @@
 #include <unistd.h>
 
 #include <mbedtls/sha256.h>
+#include <nds.h>
 
 #include "config.h"
+#include "lan.h"
 #include "maint.h"
 #include "sources.h"
+#include "storage.h"
 #include "sync.h"
+#include "update.h"
 
 #define MINIMUM_APP_SIZE 65536
 
@@ -122,7 +126,7 @@ bool rollbackAvailable(void)
 
 bool rollbackApply(void)
 {
-    return rollbackAvailable() && fileCopy(BACKUP_PATH, BOOT_PATH);
+    return rollbackAvailable() && updateValidImage(BACKUP_PATH) && fileCopy(BACKUP_PATH, BOOT_PATH);
 }
 
 static void measure(const char *folder, uint64_t *games, uint64_t *saves)
@@ -154,4 +158,18 @@ void usageMeasure(Usage *usage)
     measure(ROMS_DIR, &usage->games, &usage->saves);
     measure(ROMS_DIR "/saves", &usage->games, &usage->saves);
     sourcesEachImageFolder(measureImages, &usage->cache);
+}
+
+void systemMeasure(SystemInfo *info)
+{
+    unsigned battery = pmGetBatteryState();
+    usageMeasure(&info->usage);
+    info->freeBytes = storageFreeBytes();
+    info->batteryLevel = PM_BATT_LEVEL(battery);
+    info->charging = battery & PM_BATT_CHARGING;
+    info->online = netOnline();
+    info->address[0] = '\0';
+    if (info->online)
+        lanAddress(info->address, sizeof(info->address));
+    info->hasBackup = rollbackAvailable();
 }

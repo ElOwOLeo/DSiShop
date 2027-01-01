@@ -97,6 +97,53 @@
     X(FAVORITES, "Favoritos", "Favorites") \
     X(FROM_STORE, "Tienda", "Store") \
     X(OTHERS, "Otros", "Others") \
+    X(UPDATE_ALL, "Actualizar todo", "Update all") \
+    X(ENQUEUE, "+ Cola", "+ Queue") \
+    X(QUEUE, "Cola de descargas", "Download queue") \
+    X(QUEUED, "Añadido a la cola", "Added to queue") \
+    X(ALREADY_QUEUED, "Ya está en la cola", "Already queued") \
+    X(START, "Iniciar", "Start") \
+    X(EMPTY_QUEUE, "Vaciar", "Clear") \
+    X(SKIP, "Saltar (B)", "Skip (B)") \
+    X(CANCEL_ALL, "Todo", "All") \
+    X(SUMMARY, "Resumen", "Summary") \
+    X(COMPLETED, "OK", "OK") \
+    X(FAILED, "Fallos", "Failed") \
+    X(SKIPPED, "Saltados", "Skipped") \
+    X(OPEN_GIFTS, "Abrir regalos", "Open gifts") \
+    X(NEXT_GIFT, "Siguiente regalo", "Next gift") \
+    X(DIAGNOSTICS, "Diagnóstico", "Diagnostics") \
+    X(OFFLINE, "desconectado", "offline") \
+    X(USE_ROMS, "Juegos y partidas", "Games and saves") \
+    X(BATTERY, "Batería", "Battery") \
+    X(CHARGING, "cargando", "charging") \
+    X(SOURCE, "Fuente", "Source") \
+    X(OFFICIAL, "Oficial", "Official") \
+    X(CUSTOM, "Personalizada", "Custom") \
+    X(REFRESH, "Refrescar", "Refresh") \
+    X(PROFILE, "Perfil y logros", "Profile") \
+    X(RENAME, "Cambiar nombre", "Rename") \
+    X(LAUNCHES, "Partidas", "Launches") \
+    X(PLAY_TIME, "Tiempo", "Time") \
+    X(SEND, "Enviar a otra DSi", "Send to another DSi") \
+    X(CHOOSE_FILE, "Elige un archivo", "Choose a file") \
+    X(SEARCHING, "Buscando DSi...", "Searching...") \
+    X(CHOOSE_PEER, "Elige el receptor", "Choose receiver") \
+    X(NO_PEERS, "No se encontró ningún receptor", "No receiver found") \
+    X(SEARCH_AGAIN, "Buscar", "Search") \
+    X(MANUAL_IP, "IP manual", "Manual IP") \
+    X(BAD_IP, "IP no válida", "Invalid IP") \
+    X(HASHING, "Calculando SHA-256...", "Hashing...") \
+    X(SENDING, "Enviando...", "Sending...") \
+    X(SENT, "Enviado y verificado", "Sent and verified") \
+    X(ACH_DOWNLOAD, "Logro: Primera descarga", "Badge: First download") \
+    X(ACH_SHELF, "Logro: 5 juegos en biblioteca", "Badge: 5 games in library") \
+    X(ACH_COMPLETE, "Logro: Colección completa", "Badge: Full collection") \
+    X(ACH_UPDATE_ALL, "Logro: Actualizar todo", "Badge: Update all used") \
+    X(ACH_SOURCE, "Logro: Fuente personalizada", "Badge: Custom source") \
+    X(ACH_HOUR, "Logro: 1 hora de juego", "Badge: 1 hour played") \
+    X(ACH_GIFT, "Logro: Primer regalo abierto", "Badge: First gift opened") \
+    X(ACH_STARS, "Logro: Récord de estrellas", "Badge: Star record") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \

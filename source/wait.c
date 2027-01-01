@@ -2,6 +2,7 @@
 #include <stdlib.h>
 
 #include "gfx.h"
+#include "profile.h"
 #include "sfx.h"
 #include "storage.h"
 #include "wait.h"
@@ -9,7 +10,7 @@
 #define BUBBLES 5
 
 static int bubbleX[BUBBLES], bubbleY[BUBBLES];
-static int jump, stars, crate, star;
+static int jump, stars, crate, star, previousRecord;
 
 static void spawn(int i)
 {
@@ -22,6 +23,7 @@ void waitReset(void)
     for (int i = 0; i < BUBBLES; i++)
         spawn(i);
     jump = stars = 0;
+    previousRecord = profileStarRecord();
     crate = 260;
     star = 380;
 }
@@ -71,6 +73,9 @@ void waitDraw(int percent)
         if (abs(star - x - 6) < 8 && lift > 8)
         {
             stars++;
+            profileReportStars(stars);
+            if (previousRecord && stars > previousRecord)
+                profileUnlock(ACH_STARS);
             star = 420;
             sfxNote(4, settings.sound);
         }
@@ -80,7 +85,7 @@ void waitDraw(int percent)
     gfxRect(x + 11, y + 4, 2, 3, COLOR(255, 255, 255));
     if (jump)
         jump--;
-    char text[16];
-    snprintf(text, sizeof(text), "* %d", stars);
-    gfxText(214, 100, text, AMBER, 40);
+    char text[32];
+    snprintf(text, sizeof(text), "* %d / %d", stars, profileStarRecord());
+    gfxText(244 - gfxTextWidth(text), 100, text, AMBER, 80);
 }

@@ -7,6 +7,7 @@
 
 #include "art.h"
 #include "collection.h"
+#include "d2d.h"
 #include "effects.h"
 #include "filters.h"
 #include "gfx.h"
@@ -17,14 +18,16 @@
 #include "keyboard.h"
 #include "lan.h"
 #include "maint.h"
+#include "profile.h"
+#include "queue.h"
 #include "library.h"
 #include "storage.h"
 #include "sync.h"
 #include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED, VIEW_SOURCES, VIEW_SOURCE_DELETE, VIEW_KEYBOARD } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE, ACT_SEARCH, ACT_TAG, ACT_SORT, ACT_CLEAR_SEARCH, ACT_SHOT_PREVIOUS, ACT_SHOT_NEXT, ACT_FAVORITE, ACT_SHELF_FILTER, ACT_SHELF_SORT, ACT_SHELF_DETAILS } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED, VIEW_SOURCES, VIEW_SOURCE_DELETE, VIEW_KEYBOARD, VIEW_QUEUE, VIEW_SUMMARY, VIEW_SYSTEM, VIEW_PROFILE, VIEW_SEND, VIEW_PEERS } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE, ACT_SEARCH, ACT_TAG, ACT_SORT, ACT_CLEAR_SEARCH, ACT_SHOT_PREVIOUS, ACT_SHOT_NEXT, ACT_FAVORITE, ACT_SHELF_FILTER, ACT_SHELF_SORT, ACT_SHELF_DETAILS, ACT_ENQUEUE, ACT_QUEUE_OPEN, ACT_QUEUE_START, ACT_QUEUE_EMPTY, ACT_UPDATE_ALL, ACT_GIFTS, ACT_GIFT_NEXT, ACT_SYSTEM, ACT_REFRESH, ACT_PROFILE, ACT_RENAME, ACT_SEND, ACT_SEND_PICK, ACT_SEARCH_PEERS, ACT_MANUAL_PEER, ACT_PEER_0, ACT_PEER_1, ACT_PEER_2, ACT_PEER_3 } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -40,6 +43,8 @@ typedef struct {
 #define MAX_BUTTONS 12
 #define SOURCE_ROWS 4
 #define SOURCE_ROW_HEIGHT 25
+#define PICK_ROWS 6
+#define PICK_ROW_HEIGHT 22
 
 static View view;
 static int tab, selected, scroll, focus, messageFrames;
@@ -87,11 +92,22 @@ static Game *current(void)
 static int librarySelected, libraryScroll;
 static int shelf[MAX_LIBRARY], shelfCount;
 static char searchQuery[32], tagFilter[TAG_SIZE];
-static bool searching;
+typedef enum { INPUT_SOURCE, INPUT_SEARCH, INPUT_NAME, INPUT_PEER } InputPurpose;
+
+static InputPurpose purpose;
+static bool queueRunning, queueAborted;
+static int queuePosition, queueScroll, giftCursor = -1;
+static SystemInfo systemInfo;
+static View rollbackReturn;
+static Offer offers[MAX_OFFERS];
+static int offerCount, offerSelected, offerScroll, peerCount;
+static Peer peers[MAX_PEERS];
+static uint8_t offerHash[32];
 static int shotIndex;
 static u16 shotPixels[128 * 96];
 static void filter(void);
 static void rescan(void);
+static void checkCollection(void);
 static LibraryEntry *entryAt(int index);
 static void filter(void)
 {
@@ -275,6 +291,7 @@ static void rescan(void)
 {
     libraryScan();
     arrange();
+    checkCollection();
 }
 
 static void drawStar(int x, int y, u16 color)
@@ -303,6 +320,11 @@ static void drawChips(int x, int y, const char *tags)
 static int slide(void)
 {
     return direction * (animation * animation / 5);
+}
+
+static void clockText(char *out, size_t size, uint32_t seconds)
+{
+    snprintf(out, size, "%luh %02lum", (unsigned long)(seconds / 3600), (unsigned long)(seconds / 60 % 60));
 }
 
 static void drawTop(void)
@@ -341,7 +363,10 @@ static void drawTop(void)
     formatSize(size, sizeof(size), game->size);
     gfxText(146, 58 + line * 11, size, INK, 100);
     badge(146, 112, game);
-    gfxWrap(12, 134, game->description, INK, 232, view == VIEW_LIST ? 3 : 4);
+    if (view == VIEW_DETAIL && game->state == GAME_UPDATE && game->changelog[0])
+        gfxWrap(12, 130, game->changelog, BLUE, 232, 5);
+    else
+        gfxWrap(12, 134, game->description, INK, 232, view == VIEW_LIST ? 3 : 4);
     if (view == VIEW_LIST)
     {
         char space[24];
@@ -365,11 +390,22 @@ static int buttons(Button *out)
         out[count++] = (Button){ 205, 3, 22, 20, "", theme->twilight, ACT_RELOAD };
         out[count++] = (Button){ 231, 3, 22, 20, "", theme->twilight, ACT_SETTINGS };
         static const StringId orders[STORE_SORT_COUNT] = { STR_SORT_NAME, STR_SORT_RECENT, STR_SORT_SIZE, STR_SORT_UPDATES };
+        static char queued[12];
         static char query[12];
         snprintf(query, sizeof(query), "%.9s", searchQuery[0] ? searchQuery : tr(STR_SEARCH));
-        out[count++] = (Button){ 2, 173, 70, 18, query, searchQuery[0] ? BLUE : theme->muted, ACT_SEARCH };
-        out[count++] = (Button){ 75, 173, 72, 18, tagFilter[0] ? tagFilter : tr(STR_TAGS), tagFilter[0] ? BLUE : theme->muted, ACT_TAG };
-        out[count++] = (Button){ 150, 173, 76, 18, tr(orders[settings.storeSort]), theme->muted, ACT_SORT };
+        int waiting = queueCount();
+        int width = waiting ? 56 : 70;
+        snprintf(queued, sizeof(queued), "(%d)", waiting);
+        out[count++] = (Button){ 2, 173, width, 18, query, searchQuery[0] ? BLUE : theme->muted, ACT_SEARCH };
+        if (tab == 2)
+            out[count++] = (Button){ width + 5, 173, waiting ? 130 : 150, 18, tr(STR_UPDATE_ALL), GREEN, ACT_UPDATE_ALL };
+        else
+        {
+            out[count++] = (Button){ width + 5, 173, width, 18, tagFilter[0] ? tagFilter : tr(STR_TAGS), tagFilter[0] ? BLUE : theme->muted, ACT_TAG };
+            out[count++] = (Button){ width * 2 + 8, 173, width, 18, tr(orders[settings.storeSort]), theme->muted, ACT_SORT };
+        }
+        if (waiting)
+            out[count++] = (Button){ 191, 173, 35, 18, queued, AMBER, ACT_QUEUE_OPEN };
         if (searchQuery[0] || tagFilter[0])
             out[count++] = (Button){ 229, 173, 24, 18, "x", CORAL, ACT_CLEAR_SEARCH };
     }
@@ -379,7 +415,11 @@ static int buttons(Button *out)
         if (game->state != GAME_NOT_INSTALLED)
             out[count++] = (Button){ 28, y, 200, 24, tr(STR_PLAY), GREEN, ACT_PLAY }, y += 27;
         if (game->state != GAME_INSTALLED)
-            out[count++] = (Button){ 28, y, 200, 24, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY }, y += 27;
+        {
+            out[count++] = (Button){ 28, y, 134, 24, tr(game->state == GAME_UPDATE ? STR_DO_UPDATE : STR_DOWNLOAD), BLUE, ACT_PRIMARY };
+            out[count++] = (Button){ 166, y, 62, 24, tr(STR_ENQUEUE), AMBER, ACT_ENQUEUE };
+            y += 27;
+        }
         if (game->state != GAME_NOT_INSTALLED)
         {
             bool verifiable = game->state == GAME_INSTALLED;
@@ -434,10 +474,12 @@ static int buttons(Button *out)
             out[count++] = (Button){ 132, 68, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
             out[count++] = (Button){ 12, 106, 112, 30, tr(settings.dark ? STR_DARK : STR_LIGHT), theme->muted, ACT_THEME };
             out[count++] = (Button){ 132, 106, 112, 30, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
+            out[count++] = (Button){ 12, 141, 232, 22, tr(STR_PROFILE), GREEN, ACT_PROFILE };
         }
         else
         {
-            out[count++] = (Button){ 12, 30, 232, 30, tr(STR_SOURCES), GREEN, ACT_SOURCES };
+            out[count++] = (Button){ 12, 30, 112, 30, tr(STR_SOURCES), GREEN, ACT_SOURCES };
+            out[count++] = (Button){ 132, 30, 112, 30, tr(STR_DIAGNOSTICS), BLUE, ACT_SYSTEM };
             out[count++] = (Button){ 12, 68, 112, 30, tr(STR_UTILITIES), BLUE, ACT_UTILS };
             out[count++] = (Button){ 132, 68, 112, 30, tr(STR_CLEAR_CACHE), AMBER, ACT_CLEAR };
             out[count++] = (Button){ 12, 106, 232, 30, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
@@ -467,8 +509,55 @@ static int buttons(Button *out)
         out[count++] = (Button){ 28, 102, 200, 32, tr(STR_UPDATE_NOW), BLUE, ACT_INSTALL };
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
     }
+    else if (view == VIEW_BUSY && queueRunning)
+    {
+        out[count++] = (Button){ 28, 144, 96, 32, tr(STR_SKIP), AMBER, ACT_BACK };
+        out[count++] = (Button){ 132, 144, 96, 32, tr(STR_CANCEL_ALL), CORAL, ACT_BACK };
+    }
     else if (view == VIEW_BUSY)
         out[count++] = (Button){ 28, 144, 200, 32, tr(STR_CANCEL), CORAL, ACT_BACK };
+    else if (view == VIEW_QUEUE)
+    {
+        out[count++] = (Button){ 28, 138, 200, 24, tr(STR_START), GREEN, ACT_QUEUE_START };
+        out[count++] = (Button){ 28, 167, 96, 24, tr(STR_EMPTY_QUEUE), CORAL, ACT_QUEUE_EMPTY };
+        out[count++] = (Button){ 132, 167, 96, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SUMMARY)
+    {
+        if (queueTally(QUEUE_DONE))
+            out[count++] = (Button){ 28, 134, 200, 26, tr(STR_OPEN_GIFTS), GREEN, ACT_GIFTS };
+        out[count++] = (Button){ 28, 164, 200, 26, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SYSTEM)
+    {
+        if (systemInfo.hasBackup)
+            out[count++] = (Button){ 12, 140, 232, 24, tr(STR_ROLLBACK), AMBER, ACT_ROLLBACK };
+        out[count++] = (Button){ 12, 167, 112, 24, tr(STR_REFRESH), BLUE, ACT_REFRESH };
+        out[count++] = (Button){ 132, 167, 112, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_PROFILE)
+    {
+        out[count++] = (Button){ 12, 167, 112, 24, tr(STR_RENAME), BLUE, ACT_RENAME };
+        out[count++] = (Button){ 132, 167, 112, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_SEND)
+    {
+        if (offerCount)
+            out[count++] = (Button){ 12, 164, 112, 26, tr(STR_SEND), GREEN, ACT_SEND_PICK };
+        out[count++] = (Button){ 132, 164, 112, 26, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_PEERS)
+    {
+        static char labels[MAX_PEERS][48];
+        for (int i = 0; i < peerCount; i++)
+        {
+            snprintf(labels[i], sizeof(labels[i]), "%s  %s", peers[i].name, peers[i].address);
+            out[count++] = (Button){ 12, 30 + i * 26, 232, 22, labels[i], GREEN, ACT_PEER_0 + i };
+        }
+        out[count++] = (Button){ 12, 140, 112, 24, tr(STR_SEARCH_AGAIN), BLUE, ACT_SEARCH_PEERS };
+        out[count++] = (Button){ 132, 140, 112, 24, tr(STR_MANUAL_IP), AMBER, ACT_MANUAL_PEER };
+        out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
     else if (view == VIEW_BATTERY)
     {
         out[count++] = (Button){ 28, 102, 200, 32, tr(STR_CANCEL), GRAY, ACT_BACK };
@@ -476,8 +565,10 @@ static int buttons(Button *out)
     }
     else if (view == VIEW_GIFT && giftRevealed())
     {
-        out[count++] = (Button){ 28, 102, 200, 32, tr(STR_PLAY_NOW), GREEN, ACT_PLAY };
-        out[count++] = (Button){ 28, 144, 200, 32, tr(STR_BACK), GRAY, ACT_BACK };
+        out[count++] = (Button){ 28, 100, 200, 28, tr(STR_PLAY_NOW), GREEN, ACT_PLAY };
+        if (queueNextDone(giftCursor) >= 0)
+            out[count++] = (Button){ 28, 131, 200, 28, tr(STR_NEXT_GIFT), AMBER, ACT_GIFT_NEXT };
+        out[count++] = (Button){ 28, 162, 200, 28, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_SHEET)
     {
@@ -501,11 +592,12 @@ static int buttons(Button *out)
     }
     else if (view == VIEW_UTILS)
     {
-        out[count++] = (Button){ 28, 40, 200, 30, tr(STR_LAN), GREEN, ACT_RECEIVE };
-        out[count++] = (Button){ 28, 80, 200, 30, tr(STR_STORAGE), BLUE, ACT_STORAGE };
+        out[count++] = (Button){ 28, 34, 200, 28, tr(STR_LAN), GREEN, ACT_RECEIVE };
+        out[count++] = (Button){ 28, 66, 200, 28, tr(STR_SEND), GREEN, ACT_SEND };
+        out[count++] = (Button){ 28, 98, 200, 28, tr(STR_STORAGE), BLUE, ACT_STORAGE };
         if (canRollback)
-            out[count++] = (Button){ 28, 120, 200, 30, tr(STR_ROLLBACK), AMBER, ACT_ROLLBACK };
-        out[count++] = (Button){ 28, 160, 200, 28, tr(STR_BACK), GRAY, ACT_BACK };
+            out[count++] = (Button){ 28, 130, 200, 28, tr(STR_ROLLBACK), AMBER, ACT_ROLLBACK };
+        out[count++] = (Button){ 28, 162, 200, 28, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_SAVES)
     {
@@ -550,9 +642,34 @@ static StringId errorText(NetError error)
     return texts[error];
 }
 
+static const Game *gameById(const char *id)
+{
+    for (int i = 0; i < gameCount; i++)
+        if (!strcmp(games[i].id, id))
+            return &games[i];
+    return NULL;
+}
+
+static void checkCollection(void)
+{
+    bool complete = gameCount > 0;
+    for (int i = 0; i < gameCount; i++)
+        complete = complete && games[i].state != GAME_NOT_INSTALLED;
+    if (libraryCount >= 5)
+        profileUnlock(ACH_SHELF);
+    if (complete)
+        profileUnlock(ACH_COMPLETE);
+}
+
 static void drawProgress(void)
 {
-    gfxText(12, 12, tr(busyTitle), INK, 232);
+    gfxText(12, 12, tr(busyTitle), INK, 190);
+    if (queueRunning)
+    {
+        char counter[16];
+        snprintf(counter, sizeof(counter), "%d / %d", queuePosition + 1, queueCount());
+        gfxBold(244 - gfxTextWidth(counter), 12, counter, BLUE, 60);
+    }
     if (!transferTotal)
     {
         if (receiving && lanText[0])
@@ -743,6 +860,96 @@ static void drawSources(void)
     gfxText(6, 107, tr(STR_TRUST), GRAY, 244);
 }
 
+static void drawQueue(void)
+{
+    gfxBold(12, 6, tr(STR_QUEUE), INK, 232);
+    for (int i = queueScroll; i < queueCount() && i < queueScroll + PICK_ROWS; i++)
+    {
+        const Game *game = gameById(queueId(i));
+        char line[96];
+        snprintf(line, sizeof(line), "%d. %s", i + 1, game ? game->name : queueId(i));
+        gfxText(12, 24 + (i - queueScroll) * 18, line, INK, 232);
+    }
+}
+
+static void drawSummary(void)
+{
+    char line[96];
+    gfxBold(12, 6, tr(STR_SUMMARY), INK, 232);
+    snprintf(line, sizeof(line), "%s %d   %s %d   %s %d", tr(STR_COMPLETED), queueTally(QUEUE_DONE), tr(STR_FAILED),
+        queueTally(QUEUE_FAILED), tr(STR_SKIPPED), queueTally(QUEUE_SKIPPED));
+    gfxText(12, 24, line, BLUE, 240);
+    for (int i = 0, row = 0; i < queueTally(QUEUE_DONE) + queueTally(QUEUE_FAILED) + queueTally(QUEUE_SKIPPED) && row < 5; i++)
+    {
+        if (queueResult(i) != QUEUE_FAILED)
+            continue;
+        const Game *game = gameById(queueId(i));
+        gfxText(12, 42 + row * 18, game ? game->name : queueId(i), INK, 104);
+        gfxText(120, 42 + row * 18, tr(errorText(queueError(i))), CORAL, 132);
+        row++;
+    }
+}
+
+static void drawSystem(void)
+{
+    char line[96], space[24];
+    int y = 20;
+    gfxBold(12, 4, tr(STR_DIAGNOSTICS), INK, 232);
+    snprintf(line, sizeof(line), "IP: %s", systemInfo.online ? systemInfo.address : tr(STR_OFFLINE));
+    gfxText(12, y, line, INK, 232);
+    const StringId labels[3] = { STR_FREE, STR_USE_ROMS, STR_USE_CACHE };
+    const uint64_t sizes[3] = { systemInfo.freeBytes, systemInfo.usage.games + systemInfo.usage.saves, systemInfo.usage.cache };
+    for (int i = 0; i < 3; i++)
+    {
+        formatSize(space, sizeof(space), sizes[i]);
+        snprintf(line, sizeof(line), "%s: %s", tr(labels[i]), space);
+        gfxText(12, y += 13, line, INK, 232);
+    }
+    snprintf(line, sizeof(line), "%s: %d/15 %s", tr(STR_BATTERY), systemInfo.batteryLevel, systemInfo.charging ? tr(STR_CHARGING) : "");
+    gfxText(12, y += 13, line, INK, 232);
+    snprintf(line, sizeof(line), "%s: %s (%s)", tr(STR_SOURCE), sourcesGet(sourcesActive())->name, tr(sourcesActive() ? STR_CUSTOM : STR_OFFICIAL));
+    gfxText(12, y += 13, line, INK, 232);
+    snprintf(line, sizeof(line), "Build %d / web %d", APP_BUILD, update.build);
+    gfxText(12, y += 13, line, INK, 232);
+    gfxText(12, y += 13, tr(systemInfo.hasBackup ? STR_HAS_BACKUP : STR_NO_BACKUP), GRAY, 232);
+}
+
+static void drawProfile(void)
+{
+    char line[96], played[24];
+    int installed = 0;
+    for (int i = 0; i < gameCount; i++)
+        installed += games[i].state != GAME_NOT_INSTALLED;
+    clockText(played, sizeof(played), profileSeconds());
+    gfxBold(12, 3, profileName(), INK, 232);
+    snprintf(line, sizeof(line), "%s %lu  -  %s %s", tr(STR_LAUNCHES), (unsigned long)profileLaunches(), tr(STR_PLAY_TIME), played);
+    gfxText(12, 17, line, GRAY, 240);
+    snprintf(line, sizeof(line), "%s %d  -  * %d", tr(STR_INSTALLED), installed, profileStarRecord());
+    gfxText(12, 29, line, GRAY, 240);
+    for (int i = 0; i < ACH_COUNT; i++)
+    {
+        bool has = profileHas(i);
+        gfxRound(12, 46 + i * 15, 9, 9, has ? GREEN : SHADOW);
+        gfxText(28, 45 + i * 15, tr(STR_ACH_DOWNLOAD + i), has ? INK : GRAY, 224);
+    }
+}
+
+static void drawOffers(void)
+{
+    for (int i = offerScroll; i < offerCount && i < offerScroll + PICK_ROWS; i++)
+    {
+        int y = 20 + (i - offerScroll) * PICK_ROW_HEIGHT;
+        gfxCard(4, y, 246, 18, i == offerSelected ? theme->selected : CARD);
+        gfxText(10, y + 4, offers[i].name, INK, 176);
+        char size[24];
+        formatSize(size, sizeof(size), offers[i].size);
+        gfxText(190, y + 4, size, GRAY, 56);
+    }
+    gfxBold(12, 4, tr(STR_CHOOSE_FILE), INK, 232);
+    if (!offerCount)
+        gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
+}
+
 static void drawBottom(void)
 {
     Button list[MAX_BUTTONS];
@@ -819,8 +1026,21 @@ static void drawBottom(void)
     {
         char builds[48];
         snprintf(builds, sizeof(builds), "Build %d / web %d", APP_BUILD, update.build);
-        gfxText(128 - gfxTextWidth(builds) / 2, 148, builds, GRAY, 200);
+        if (settingsPage)
+            gfxText(128 - gfxTextWidth(builds) / 2, 148, builds, GRAY, 200);
     }
+    else if (view == VIEW_QUEUE)
+        drawQueue();
+    else if (view == VIEW_SUMMARY)
+        drawSummary();
+    else if (view == VIEW_SYSTEM)
+        drawSystem();
+    else if (view == VIEW_PROFILE)
+        drawProfile();
+    else if (view == VIEW_SEND)
+        drawOffers();
+    else if (view == VIEW_PEERS)
+        gfxBold(12, 8, tr(peerCount ? STR_CHOOSE_PEER : STR_NO_PEERS), INK, 232);
     else if (view == VIEW_SOURCES)
         drawSources();
     else if (view == VIEW_SOURCE_DELETE)
@@ -886,9 +1106,24 @@ static void drawBottom(void)
             gfxText(12, 20, meta, GRAY, 212);
             drawChips(12, 32, game->tags);
         }
-        int lines = gfxScroll(12, 47, game ? game->description : sheetFile, INK, 232, sheetScroll, 10);
-        if (sheetScroll > (lines > 10 ? lines - 10 : 0))
-            sheetScroll = lines > 10 ? lines - 10 : 0;
+        const char *text = game ? game->description : sheetFile;
+        int top = 47, rows = 10, lines = 0, skip = sheetScroll;
+        if (game && game->state == GAME_UPDATE)
+        {
+            char jump[48];
+            snprintf(jump, sizeof(jump), "v%s -> v%s", game->localVersion, game->version);
+            gfxBold(12, 47, jump, BLUE, 232);
+            int changes = game->changelog[0] ? gfxScroll(12, 60, game->changelog, BLUE, 232, sheetScroll, 8) + 1 : 0;
+            int shown = changes > sheetScroll ? changes - sheetScroll : 0;
+            top = 60 + shown * 11;
+            rows = 8 - shown;
+            skip = sheetScroll > changes ? sheetScroll - changes : 0;
+            lines = changes;
+        }
+        int visibleRows = game && game->state == GAME_UPDATE ? 8 : 10;
+        lines += gfxScroll(12, top, text, INK, 232, skip, rows > 0 ? rows : 0);
+        if (sheetScroll > (lines > visibleRows ? lines - visibleRows : 0))
+            sheetScroll = lines > visibleRows ? lines - visibleRows : 0;
     }
     else if (view == VIEW_ERASE)
         gfxBold(12, 20, sheetFile, INK, 232);
@@ -987,7 +1222,8 @@ static void changeView(View next)
     static const u8 depth[] = { [VIEW_HOME] = 0, [VIEW_LIST] = 1, [VIEW_LIBRARY] = 1, [VIEW_DETAIL] = 2, [VIEW_SHEET] = 2, [VIEW_SETTINGS] = 2,
         [VIEW_UPDATE] = 2, [VIEW_GIFT] = 3, [VIEW_CONFIRM] = 3, [VIEW_UTILS] = 3, [VIEW_SOURCES] = 3, [VIEW_SAVES] = 3, [VIEW_ERASE] = 3,
         [VIEW_REPAIR] = 3, [VIEW_BATTERY] = 4, [VIEW_BUSY] = 4, [VIEW_ERROR] = 4, [VIEW_SAVES_CONFIRM] = 4, [VIEW_ROLLBACK] = 4,
-        [VIEW_STORAGE] = 4, [VIEW_RECEIVED] = 4, [VIEW_SOURCE_DELETE] = 4, [VIEW_KEYBOARD] = 4 };
+        [VIEW_STORAGE] = 4, [VIEW_RECEIVED] = 4, [VIEW_SOURCE_DELETE] = 4, [VIEW_KEYBOARD] = 4,
+        [VIEW_QUEUE] = 2, [VIEW_SUMMARY] = 4, [VIEW_SYSTEM] = 3, [VIEW_PROFILE] = 3, [VIEW_SEND] = 3, [VIEW_PEERS] = 4 };
     direction = depth[next] < depth[view] ? -1 : 1;
     if (next == VIEW_DETAIL && view == VIEW_LIST && current())
     {
@@ -1010,12 +1246,18 @@ static bool tick(void)
         u32 keys = keysDown();
         if (keys & KEY_B)
             cancelRequested = true;
+        if (queueRunning && (keys & KEY_SELECT))
+            cancelRequested = queueAborted = true;
         if (keys & KEY_TOUCH)
         {
             touchPosition point;
             touchRead(&point);
             if (point.px >= 28 && point.px < 228 && point.py >= 144 && point.py < 176)
+            {
                 cancelRequested = true;
+                if (queueRunning && point.px >= 128)
+                    queueAborted = true;
+            }
         }
         waitInput();
         render();
@@ -1051,6 +1293,10 @@ static void transfer(bool download)
     sfxPlay(lastError == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
     artReset();
     giftReset();
+    giftCursor = QUEUE_CAPACITY;
+    if (download && lastError == NET_OK)
+        profileUnlock(ACH_DOWNLOAD);
+    checkCollection();
     changeView(download && lastError == NET_OK ? VIEW_GIFT : VIEW_LIST);
     if (download && lastError == NET_OK)
     {
@@ -1112,6 +1358,7 @@ static void installUpdate(void)
         notify(errorText(error));
         return;
     }
+    profileFlush();
     libraryLaunch(target);
     restoreServices();
     notify(STR_LAUNCH_FAILED);
@@ -1136,7 +1383,9 @@ static void play(const char *file)
     char path[160];
     snprintf(path, sizeof(path), ROMS_DIR "/%s", file);
     collectionTouchRecent(file);
+    profileBeginSession(file);
     libraryLaunch(path);
+    profileCancelSession();
     restoreServices();
     notify(STR_LAUNCH_FAILED);
 }
@@ -1268,6 +1517,7 @@ static bool probeSource(const char *url)
 
 static void switchSource(int index)
 {
+    queueClear();
     if (!sourcesSetActive(index))
         notify(STR_WRITE_ERROR);
     storageLoadCatalog();
@@ -1295,6 +1545,7 @@ static void editSource(int index, const char *name, const char *url)
         return;
     }
     editIndex = index;
+    purpose = INPUT_SOURCE;
     editingUrl = false;
     snprintf(editName, sizeof(editName), "%s", name);
     snprintf(editUrl, sizeof(editUrl), "%s", url);
@@ -1342,6 +1593,8 @@ static void acceptKeyboard(void)
         return;
     }
     sourceSelected = slot;
+    if (editIndex < 0)
+        profileUnlock(ACH_SOURCE);
     switchSource(slot);
 }
 
@@ -1395,15 +1648,172 @@ static void finishSearch(bool accepted)
 {
     if (accepted)
         snprintf(searchQuery, sizeof(searchQuery), "%s", keyboardText());
-    searching = false;
     changeView(VIEW_LIST);
     refreshStore();
+}
+
+static void selectGame(const char *id)
+{
+    searchQuery[0] = tagFilter[0] = '\0';
+    tab = selected = scroll = 0;
+    filter();
+    for (int i = 0; i < visibleCount; i++)
+        if (!strcmp(games[visible[i]].id, id))
+            selected = i;
+    scroll = selected < ROWS ? 0 : selected - ROWS + 1;
+}
+
+static void showGift(int index)
+{
+    giftCursor = index;
+    selectGame(queueId(index));
+    giftReset();
+    artReset();
+    swallowInput = true;
+    changeView(VIEW_GIFT);
+}
+
+static void runQueue(void)
+{
+    if (!sdReady || !queueCount())
+    {
+        notify(STR_NO_SD);
+        return;
+    }
+    downloading = cancelRequested = receiving = queueAborted = false;
+    busyTitle = STR_DOWNLOADING;
+    transferred = transferTotal = 0;
+    queueRunning = true;
+    changeView(VIEW_BUSY);
+    for (queuePosition = 0; queuePosition < queueCount(); queuePosition++)
+    {
+        const Game *game = gameById(queueId(queuePosition));
+        if (queueAborted || !game || game->state == GAME_INSTALLED)
+        {
+            queueSetResult(queuePosition, QUEUE_SKIPPED, NET_OK);
+            continue;
+        }
+        cancelRequested = false;
+        startFrame = frameCount;
+        transferred = 0;
+        transferTotal = game->size;
+        snprintf(transferName, sizeof(transferName), "%s", game->name);
+        render();
+        NetError error = syncDownload(game, tick);
+        queueSetResult(queuePosition, error == NET_OK ? QUEUE_DONE : error == NET_CANCELLED ? QUEUE_SKIPPED : QUEUE_FAILED, error);
+        if (error == NET_NO_WIFI || error == NET_CERT || error == NET_CLOCK)
+            queueAborted = true;
+    }
+    queueRunning = false;
+    queueFinish();
+    storageLoadCatalog();
+    freeBytes = storageFreeBytes();
+    rescan();
+    filter();
+    artReset();
+    if (queueTally(QUEUE_DONE))
+        profileUnlock(ACH_DOWNLOAD);
+    sfxPlay(queueTally(QUEUE_FAILED) ? SFX_ERROR : SFX_DONE, settings.sound);
+    swallowInput = true;
+    changeView(VIEW_SUMMARY);
+}
+
+static void openSystem(void)
+{
+    systemMeasure(&systemInfo);
+    changeView(VIEW_SYSTEM);
+}
+
+static void prepareTransfer(StringId title, uint32_t total, const char *name)
+{
+    downloading = cancelRequested = receiving = false;
+    busyTitle = title;
+    startFrame = frameCount;
+    transferred = 0;
+    transferTotal = total;
+    snprintf(transferName, sizeof(transferName), "%s", name);
+    changeView(VIEW_BUSY);
+    render();
+}
+
+static void searchPeers(void)
+{
+    netClose();
+    prepareTransfer(STR_SEARCHING, 0, "");
+    NetError error = netStart(tick);
+    if (error == NET_OK)
+        error = d2dDiscover(peers, &peerCount, tick);
+    changeView(VIEW_PEERS);
+    if (error != NET_OK)
+        notify(errorText(error));
+}
+
+static void sendOffer(const char *address)
+{
+    const Offer *offer = &offers[offerSelected];
+    char target[16];
+    snprintf(target, sizeof(target), "%s", address);
+    netClose();
+    prepareTransfer(STR_HASHING, offer->size, offer->name);
+    NetError error = netStart(tick);
+    if (error == NET_OK)
+        error = d2dHash(offer, offerHash, tick);
+    if (error == NET_OK)
+    {
+        busyTitle = STR_SENDING;
+        startFrame = frameCount;
+        transferred = 0;
+        error = d2dSend(offer, offerHash, target, tick);
+    }
+    sfxPlay(error == NET_OK ? SFX_DONE : SFX_ERROR, settings.sound);
+    swallowInput = true;
+    changeView(VIEW_SEND);
+    notify(error == NET_OK ? STR_SENT : errorText(error));
+}
+
+static void openKeyboard(InputPurpose next, StringId title, const char *initial, KeyboardMode mode, int limit)
+{
+    purpose = next;
+    keyboardOpen(tr(title), initial, mode, limit);
+    changeView(VIEW_KEYBOARD);
+}
+
+static void finishInput(bool accepted)
+{
+    if (purpose == INPUT_SEARCH)
+        finishSearch(accepted);
+    else if (purpose == INPUT_NAME)
+    {
+        if (accepted && !profileRename(keyboardText()))
+            notify(STR_WRITE_ERROR);
+        changeView(VIEW_PROFILE);
+    }
+    else if (purpose == INPUT_PEER)
+    {
+        unsigned part[4];
+        char extra;
+        bool valid = sscanf(keyboardText(), "%u.%u.%u.%u%c", &part[0], &part[1], &part[2], &part[3], &extra) == 4
+            && part[0] < 256 && part[1] < 256 && part[2] < 256 && part[3] < 256;
+        if (accepted && valid)
+            sendOffer(keyboardText());
+        else
+        {
+            changeView(VIEW_PEERS);
+            if (accepted)
+                notify(STR_BAD_IP);
+        }
+    }
+    else if (accepted)
+        acceptKeyboard();
+    else
+        showSources();
 }
 
 static void run(Action action)
 {
     sfxPlay(action == ACT_BACK ? SFX_BACK : SFX_CONFIRM, settings.sound);
-    bool writes = action == ACT_PRIMARY || action == ACT_INSTALL || (action == ACT_RETRY && downloading) || action == ACT_ROLLBACK_CONFIRM || action == ACT_RECEIVE;
+    bool writes = action == ACT_PRIMARY || action == ACT_INSTALL || (action == ACT_RETRY && downloading) || action == ACT_ROLLBACK_CONFIRM || action == ACT_RECEIVE
+        || action == ACT_QUEUE_START || action == ACT_UPDATE_ALL;
     if (writes && !batteryAccepted && batteryLow())
     {
         pendingAction = action;
@@ -1464,9 +1874,7 @@ static void run(Action action)
             break;
         }
         case ACT_SEARCH:
-            searching = true;
-            keyboardOpen(tr(STR_SEARCH_TITLE), searchQuery, KEYBOARD_TEXT, sizeof(searchQuery) - 1);
-            changeView(VIEW_KEYBOARD);
+            openKeyboard(INPUT_SEARCH, STR_SEARCH_TITLE, searchQuery, KEYBOARD_TEXT, sizeof(searchQuery) - 1);
             break;
         case ACT_TAG:
             cycleTag();
@@ -1508,6 +1916,70 @@ static void run(Action action)
             break;
         case ACT_SHELF_DETAILS:
             openSheet();
+            break;
+        case ACT_ENQUEUE:
+            if (current())
+                notify(queueAdd(current()->id) ? STR_QUEUED : STR_ALREADY_QUEUED);
+            break;
+        case ACT_QUEUE_OPEN:
+            queueScroll = 0;
+            changeView(VIEW_QUEUE);
+            break;
+        case ACT_QUEUE_START:
+            runQueue();
+            break;
+        case ACT_QUEUE_EMPTY:
+            queueClear();
+            changeView(VIEW_LIST);
+            break;
+        case ACT_UPDATE_ALL:
+            for (int i = 0; i < gameCount; i++)
+                if (games[i].state == GAME_UPDATE)
+                    queueAdd(games[i].id);
+            if (!queueCount())
+            {
+                notify(STR_UP_TO_DATE);
+                break;
+            }
+            profileUnlock(ACH_UPDATE_ALL);
+            runQueue();
+            break;
+        case ACT_GIFTS:
+            showGift(queueNextDone(-1));
+            break;
+        case ACT_GIFT_NEXT:
+            showGift(queueNextDone(giftCursor));
+            break;
+        case ACT_SYSTEM:
+            openSystem();
+            break;
+        case ACT_REFRESH:
+            systemMeasure(&systemInfo);
+            break;
+        case ACT_PROFILE:
+            changeView(VIEW_PROFILE);
+            break;
+        case ACT_RENAME:
+            openKeyboard(INPUT_NAME, STR_RENAME, profileName(), KEYBOARD_TEXT, PROFILE_NAME_SIZE - 1);
+            break;
+        case ACT_SEND:
+            offerCount = sdReady ? d2dListFiles(offers) : 0;
+            offerSelected = offerScroll = 0;
+            changeView(VIEW_SEND);
+            break;
+        case ACT_SEND_PICK:
+        case ACT_SEARCH_PEERS:
+            if (offerCount)
+                searchPeers();
+            break;
+        case ACT_MANUAL_PEER:
+            openKeyboard(INPUT_PEER, STR_MANUAL_IP, peerCount ? peers[0].address : "192.168.", KEYBOARD_URL, 15);
+            break;
+        case ACT_PEER_0:
+        case ACT_PEER_1:
+        case ACT_PEER_2:
+        case ACT_PEER_3:
+            sendOffer(peers[action - ACT_PEER_0].address);
             break;
         case ACT_UTILS:
             openUtilities();
@@ -1551,13 +2023,24 @@ static void run(Action action)
             run(ACT_PRIMARY);
             break;
         case ACT_ROLLBACK:
+            rollbackReturn = view;
             changeView(VIEW_ROLLBACK);
             break;
         case ACT_ROLLBACK_CONFIRM:
         {
-            bool ok = rollbackApply();
-            openUtilities();
-            notify(ok ? STR_ROLLED_BACK : STR_WRITE_ERROR);
+            if (rollbackApply())
+            {
+                profileFlush();
+                libraryLaunch(BOOT_PATH);
+                restoreServices();
+                notify(STR_ROLLED_BACK);
+            }
+            else
+                notify(STR_WRITE_ERROR);
+            if (rollbackReturn == VIEW_SYSTEM)
+                openSystem();
+            else
+                openUtilities();
             break;
         }
         case ACT_STORAGE:
@@ -1657,10 +2140,25 @@ static void run(Action action)
                 changeView(VIEW_SETTINGS);
             else if (view == VIEW_SOURCE_DELETE)
                 showSources();
+            else if (view == VIEW_SYSTEM || view == VIEW_PROFILE)
+                changeView(VIEW_SETTINGS);
+            else if (view == VIEW_SEND)
+                openUtilities();
+            else if (view == VIEW_PEERS)
+                changeView(VIEW_SEND);
+            else if (view == VIEW_QUEUE)
+                changeView(VIEW_LIST);
+            else if (view == VIEW_SUMMARY)
+            {
+                queueClear();
+                changeView(VIEW_LIST);
+            }
             else if (view == VIEW_SAVES || view == VIEW_REPAIR)
                 changeView(toolReturn);
             else if (view == VIEW_SAVES_CONFIRM)
                 changeView(VIEW_SAVES);
+            else if (view == VIEW_ROLLBACK && rollbackReturn == VIEW_SYSTEM)
+                openSystem();
             else if (view == VIEW_ROLLBACK || view == VIEW_STORAGE || view == VIEW_RECEIVED)
                 openUtilities();
             else if (view == VIEW_SHEET)
@@ -1753,6 +2251,13 @@ static void tap(int x, int y)
         play(entryAt(librarySelected)->file);
         return;
     }
+    int offer = offerScroll + (y - 20) / PICK_ROW_HEIGHT;
+    if (view == VIEW_SEND && y >= 20 && y < 20 + PICK_ROWS * PICK_ROW_HEIGHT && offer < offerCount)
+    {
+        offerSelected = offer;
+        sfxPlay(SFX_MOVE, settings.sound);
+        return;
+    }
     int row = sourceScroll + (y - 4) / SOURCE_ROW_HEIGHT;
     if (view == VIEW_SOURCES && y >= 4 && y < 4 + SOURCE_ROWS * SOURCE_ROW_HEIGHT && row < sourcesCount())
     {
@@ -1788,6 +2293,8 @@ int main(int argc, char **argv)
         storageLoadSettings();
         sourcesLoad();
         collectionLoad();
+        profileLoad();
+        profileFinishSession();
     }
     gfxTheme(settings.dark, settings.accent);
     pmSetSleepAllowed(false);
@@ -1833,6 +2340,13 @@ int main(int argc, char **argv)
         render();
         if (messageFrames > 0)
             messageFrames--;
+        Achievement earned;
+        if (!messageFrames && view != VIEW_KEYBOARD && view != VIEW_BUSY && profileNextToast(&earned))
+        {
+            notify(STR_ACH_DOWNLOAD + earned);
+            sfxPlay(SFX_CHIME, settings.sound);
+        }
+        profileFlush();
 
         scanKeys();
         u32 down = keysDown();
@@ -1872,12 +2386,7 @@ int main(int argc, char **argv)
             {
                 sfxPlay(result == KEYBOARD_ACCEPTED ? SFX_CONFIRM : SFX_BACK, settings.sound);
                 swallowInput = true;
-                if (searching)
-                    finishSearch(result == KEYBOARD_ACCEPTED);
-                else if (result == KEYBOARD_ACCEPTED)
-                    acceptKeyboard();
-                else
-                    showSources();
+                finishInput(result == KEYBOARD_ACCEPTED);
             }
             else if (down & (KEY_TOUCH | KEY_B))
                 sfxPlay(SFX_MOVE, settings.sound);
@@ -1961,6 +2470,28 @@ int main(int argc, char **argv)
             else if ((down & KEY_A) && librarySelected < shelfCount)
                 play(entryAt(librarySelected)->file);
         }
+        else if (view == VIEW_SEND || view == VIEW_QUEUE)
+        {
+            if (view == VIEW_SEND && offerCount && (repeat & (KEY_UP | KEY_DOWN)))
+            {
+                int next = offerSelected + (repeat & KEY_UP ? -1 : 1);
+                if (next >= 0 && next < offerCount)
+                    offerSelected = next;
+                if (offerSelected < offerScroll)
+                    offerScroll = offerSelected;
+                if (offerSelected >= offerScroll + PICK_ROWS)
+                    offerScroll = offerSelected - PICK_ROWS + 1;
+                sfxPlay(SFX_MOVE, settings.sound);
+            }
+            if (view == VIEW_QUEUE && (repeat & KEY_UP) && queueScroll > 0)
+                queueScroll--;
+            if (view == VIEW_QUEUE && (repeat & KEY_DOWN) && queueScroll + PICK_ROWS < queueCount())
+                queueScroll++;
+            if (down & KEY_B)
+                run(ACT_BACK);
+            else if (down & KEY_A)
+                run(view == VIEW_SEND ? ACT_SEND_PICK : ACT_QUEUE_START);
+        }
         else if (view == VIEW_SOURCES)
         {
             if (repeat & (KEY_UP | KEY_DOWN))
@@ -2010,7 +2541,10 @@ int main(int argc, char **argv)
                 if (down & KEY_TOUCH)
                     touchRead(&point);
                 if ((down & KEY_A) || ((down & KEY_TOUCH) && giftHit(point.px, point.py)))
+                {
                     giftOpen();
+                    profileUnlock(ACH_GIFT);
+                }
                 continue;
             }
             if (view == VIEW_DETAIL && (down & (KEY_L | KEY_R)))

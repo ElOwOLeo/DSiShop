@@ -13,6 +13,7 @@
 #include "config.h"
 #include "lan.h"
 #include "maint.h"
+#include "profile.h"
 #include "storage.h"
 #include "sync.h"
 
@@ -33,7 +34,37 @@ void lanAddress(char *out, size_t length)
         (unsigned)(address >> 16 & 255), (unsigned)(address >> 24));
 }
 
-static NetError readExact(int client, uint8_t *out, size_t length, NetTick tick)
+uint8_t *lanBuffer(size_t *size)
+{
+    *size = sizeof(buffer);
+    return buffer;
+}
+
+NetError lanWriteExact(int client, const uint8_t *data, size_t length, NetTick tick)
+{
+    unsigned since = frameCount;
+    while (length)
+    {
+        int sent = send(client, data, length, 0);
+        if (sent > 0)
+        {
+            data += sent;
+            length -= sent;
+            since = frameCount;
+        }
+        else if (sent < 0 && errno != EWOULDBLOCK && errno != EAGAIN)
+            return NET_CONNECT;
+        else if (frameCount - since > IDLE_FRAMES)
+            return NET_TIMEOUT;
+        else
+            swiWaitForVBlank();
+        if (!tick())
+            return NET_CANCELLED;
+    }
+    return NET_OK;
+}
+
+NetError lanReadExact(int client, uint8_t *out, size_t length, NetTick tick)
 {
     unsigned since = frameCount;
     while (length)
@@ -101,7 +132,7 @@ static NetError receiveBody(int client, LanFile *file, const char *part, uint32_
     while (error == NET_OK && transferred < size)
     {
         size_t length = size - transferred < sizeof(buffer) ? size - transferred : sizeof(buffer);
-        error = readExact(client, buffer, length, tick);
+        error = lanReadExact(client, buffer, length, tick);
         if (error != NET_OK)
             break;
         if (fwrite(buffer, 1, length, output) != length)
@@ -150,7 +181,7 @@ static NetError receiveBody(int client, LanFile *file, const char *part, uint32_
 static NetError serve(int client, LanFile *file, uint32_t *total, NetTick tick)
 {
     uint8_t header[HEADER_SIZE];
-    NetError error = readExact(client, header, sizeof(header), tick);
+    NetError error = lanReadExact(client, header, sizeof(header), tick);
     if (error != NET_OK)
         return error;
     unsigned nameLength = header[6] | header[7] << 8;
@@ -160,7 +191,7 @@ static NetError serve(int client, LanFile *file, uint32_t *total, NetTick tick)
         reply(client, REPLY_HEADER);
         return NET_CORRUPT;
     }
-    error = readExact(client, (uint8_t *)file->name, nameLength, tick);
+    error = lanReadExact(client, (uint8_t *)file->name, nameLength, tick);
     if (error != NET_OK)
         return error;
     file->name[nameLength] = '\0';
@@ -188,6 +219,14 @@ static NetError serve(int client, LanFile *file, uint32_t *total, NetTick tick)
     return receiveBody(client, file, part, size, header[5] & 1 ? header + 12 : NULL, tick);
 }
 
+static void announce(int udp)
+{
+    char message[48];
+    int length = snprintf(message, sizeof(message), LAN_BEACON "%s", profileName());
+    struct sockaddr_in everyone = { .sin_family = AF_INET, .sin_port = htons(LAN_BEACON_PORT), .sin_addr.s_addr = 0xFFFFFFFF };
+    sendto(udp, message, length, 0, (struct sockaddr *)&everyone, sizeof(everyone));
+}
+
 NetError lanReceive(LanFile *file, uint32_t *total, NetTick tick)
 {
     int enabled = 1;
@@ -200,14 +239,23 @@ NetError lanReceive(LanFile *file, uint32_t *total, NetTick tick)
     {
         ioctl(listener, FIONBIO, &enabled);
         int client = -1;
+        int udp = socket(AF_INET, SOCK_DGRAM, 0);
+        unsigned announced = frameCount - 60;
         error = NET_OK;
         while (error == NET_OK && (client = accept(listener, NULL, NULL)) < 0)
         {
+            if (udp >= 0 && frameCount - announced >= 60)
+            {
+                announced = frameCount;
+                announce(udp);
+            }
             if (!tick())
                 error = NET_CANCELLED;
             else
                 swiWaitForVBlank();
         }
+        if (udp >= 0)
+            closesocket(udp);
         if (client >= 0)
         {
             ioctl(client, FIONBIO, &enabled);
