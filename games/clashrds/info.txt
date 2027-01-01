@@ -1,7 +1,7 @@
 id=clashrds
 name=ClashDS
 author=ElOwOLeo
-version=1.5
-version_code=8
+version=1.6
+version_code=9
 file=ClashDS.nds
 description=Un port de clash royale para jugar con amigos en tu DS 
