@@ -1,8 +1,8 @@
 id=gang-beast
 name=GangBeastDS
 author=ElOwOLeo
-version=1.6
-version_code=7
+version=1.7
+version_code=8
 file=gangbeast.nds
 description=Luchas con físicas ragdoll llenas de caos en 16 mapas escalables, trajes y varios modos de juego. Juega con bots o en multijugador online y local por Wi-Fi entre consolas, cambia colores y atuendos, elige las rondas para ganar y especta los combates.
 tags=Lucha,Fisicas,Multijugador,LAN,DSi
