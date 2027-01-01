@@ -96,6 +96,7 @@ bool storageInit(void)
     mkdir(CACHE_DIR, 0777);
     mkdir(CACHE_DIR "/icons", 0777);
     mkdir(CACHE_DIR "/covers", 0777);
+    mkdir(CACHE_DIR "/shots", 0777);
     mkdir(STORE_DIR "/certs", 0777);
     return true;
 }
@@ -151,6 +152,20 @@ bool storageLoadCatalog(void)
             snprintf(fields[i].out, fields[i].size, "%s", stringOf(entry, fields[i].key));
         game->versionCode = numberOf(entry, "version_code");
         game->size = numberOf(entry, "size_bytes");
+        snprintf(game->tags, sizeof(game->tags), "%s", stringOf(entry, "tags"));
+        snprintf(game->players, sizeof(game->players), "%s", stringOf(entry, "players"));
+        snprintf(game->addedDate, sizeof(game->addedDate), "%s", stringOf(entry, "added_date"));
+        snprintf(game->changelog, sizeof(game->changelog), "%s", stringOf(entry, "changelog"));
+        const cJSON *shot;
+        cJSON_ArrayForEach(shot, cJSON_GetObjectItemCaseSensitive(entry, "screenshots"))
+        {
+            const char *hash = stringOf(shot, "hash");
+            if (game->shotCount == MAX_SHOTS || !isSafeName(hash) || strlen(hash) >= sizeof(game->shotHash[0]))
+                continue;
+            snprintf(game->shotPath[game->shotCount], sizeof(game->shotPath[0]), "%s", stringOf(shot, "path"));
+            snprintf(game->shotHash[game->shotCount], sizeof(game->shotHash[0]), "%s", hash);
+            game->shotCount++;
+        }
         applyInstalled(game, installed);
     }
     cJSON_Delete(installed);
@@ -172,6 +187,9 @@ void storageLoadSettings(void)
     settings.celebrated = numberOf(json, "celebrated");
     settings.accent = (unsigned)numberOf(json, "accent") % 5;
     settings.dark = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "dark"));
+    settings.storeSort = (unsigned)numberOf(json, "store_sort") % 4;
+    settings.shelfFilter = (unsigned)numberOf(json, "shelf_filter") % 4;
+    settings.shelfSort = (unsigned)numberOf(json, "shelf_sort") % 3;
     cJSON_Delete(json);
 }
 
@@ -185,6 +203,9 @@ bool storageSaveSettings(void)
     cJSON_AddNumberToObject(json, "accent", settings.accent);
     cJSON_AddNumberToObject(json, "celebrated", settings.celebrated);
     cJSON_AddBoolToObject(json, "dark", settings.dark);
+    cJSON_AddNumberToObject(json, "store_sort", settings.storeSort);
+    cJSON_AddNumberToObject(json, "shelf_filter", settings.shelfFilter);
+    cJSON_AddNumberToObject(json, "shelf_sort", settings.shelfSort);
     bool ok = writeJson(CONFIG_PATH, json);
     cJSON_Delete(json);
     return ok;

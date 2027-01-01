@@ -23,6 +23,18 @@ Una pareja `clave=valor` por línea. Todas son obligatorias.
 | `file` | Nombre exacto del .nds: sin espacios ni tildes. Máx. 64. No puede repetirse entre juegos. | `hello-dsi.nds` |
 | `description` | Una sola línea. Máx. 300. | `Juego de ejemplo.` |
 
+## Campos opcionales
+
+| Clave | Regla | Ejemplo |
+|---|---|---|
+| `tags` | Separados por coma. Máx. 15 por tag y 95 en total. | `1P,Accion,DSi` |
+| `players` | Máx. 8. | `1P` |
+| `added_date` | Fecha `YYYY-MM-DD`. | `2027-01-01` |
+| `changelog` | Una línea, máx. 160. | `Corrige el audio.` |
+| `screenshots` | Hasta 3 archivos de la carpeta, de 128x96 exactos. | `shot1.png,shot2.png` |
+
+`description`, `changelog`, `tags` y `players` solo admiten caracteres Latin-1. Las capturas se publican como `assets/<id>/shotN.bin`.
+
 ## Actualizar un juego
 
 1. Reemplaza el `.nds` (con el **mismo nombre**, así se conserva la partida guardada).

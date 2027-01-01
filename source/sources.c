@@ -42,8 +42,8 @@ bool sourcesValidName(const char *name)
 
 static void prepareCache(void)
 {
-    static const char *const folders[] = { "", "icons", "covers" };
-    for (int i = 0; i < 3; i++)
+    static const char *const folders[] = { "", "icons", "covers", "shots" };
+    for (int i = 0; i < 4; i++)
     {
         char path[192];
         sourcesCachePath(path, sizeof(path), folders[i]);
@@ -181,8 +181,8 @@ void sourcesCachePath(char *out, size_t size, const char *relative)
 
 static void visitImages(const char *root, CacheVisitor visit, void *context)
 {
-    static const char *const kinds[] = { "icons", "covers" };
-    for (int i = 0; i < 2; i++)
+    static const char *const kinds[] = { "icons", "covers", "shots" };
+    for (int i = 0; i < 3; i++)
     {
         char path[320];
         snprintf(path, sizeof(path), "%s/%s", root, kinds[i]);

@@ -54,6 +54,8 @@ void libraryScan(void)
                 snprintf(item->title, sizeof(item->title), "%s", games[i].name);
         snprintf(path, sizeof(path), ROMS_DIR "/%s", item->file);
         item->lastPlayed = !strcmp(path, last);
+        struct stat info;
+        item->size = stat(path, &info) == 0 ? info.st_size : 0;
     }
     closedir(directory);
     qsort(library, libraryCount, sizeof(library[0]), compare);

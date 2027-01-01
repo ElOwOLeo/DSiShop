@@ -6,7 +6,9 @@
 #include <time.h>
 
 #include "art.h"
+#include "collection.h"
 #include "effects.h"
+#include "filters.h"
 #include "gfx.h"
 #include "gift.h"
 #include "sfx.h"
@@ -22,7 +24,7 @@
 #include "update.h"
 
 typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED, VIEW_SOURCES, VIEW_SOURCE_DELETE, VIEW_KEYBOARD } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE } Action;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE, ACT_SEARCH, ACT_TAG, ACT_SORT, ACT_CLEAR_SEARCH, ACT_SHOT_PREVIOUS, ACT_SHOT_NEXT, ACT_FAVORITE, ACT_SHELF_FILTER, ACT_SHELF_SORT, ACT_SHELF_DETAILS } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -82,12 +84,18 @@ static Game *current(void)
     return selected < visibleCount ? &games[visible[selected]] : NULL;
 }
 
+static int librarySelected, libraryScroll;
+static int shelf[MAX_LIBRARY], shelfCount;
+static char searchQuery[32], tagFilter[TAG_SIZE];
+static bool searching;
+static int shotIndex;
+static u16 shotPixels[128 * 96];
+static void filter(void);
+static void rescan(void);
+static LibraryEntry *entryAt(int index);
 static void filter(void)
 {
-    visibleCount = 0;
-    for (int i = 0; i < gameCount; i++)
-        if (tab == 0 || (tab == 1 && games[i].state != GAME_NOT_INSTALLED) || (tab == 2 && games[i].state == GAME_UPDATE))
-            visible[visibleCount++] = i;
+    visibleCount = filtersStore(visible, tab, searchQuery, tagFilter, settings.storeSort);
     if (selected >= visibleCount)
         selected = visibleCount ? visibleCount - 1 : 0;
     if (scroll > visibleCount - ROWS)
@@ -133,7 +141,6 @@ static void badge(int x, int y, const Game *game)
     gfxText(x + 4, y + 2, label, WHITE, 100);
 }
 
-static int librarySelected, libraryScroll;
 static int sheetScroll, sheetGame = -1, pillX = 2, listPixels, libraryPixels;
 static char sheetFile[64];
 static View sheetReturn;
@@ -250,6 +257,49 @@ static void feature(const Game *game, const char *title, const char *file, bool 
     gfxWrap(12, 134, game ? game->description : file, INK, 232, 4);
 }
 
+static LibraryEntry *entryAt(int index)
+{
+    return &library[shelf[index]];
+}
+
+static void arrange(void)
+{
+    shelfCount = filtersShelf(shelf, settings.shelfFilter, settings.shelfSort);
+    if (librarySelected >= shelfCount)
+        librarySelected = shelfCount ? shelfCount - 1 : 0;
+    if (libraryScroll > librarySelected)
+        libraryScroll = librarySelected;
+}
+
+static void rescan(void)
+{
+    libraryScan();
+    arrange();
+}
+
+static void drawStar(int x, int y, u16 color)
+{
+    gfxRect(x + 3, y, 2, 3, color);
+    gfxRect(x, y + 3, 8, 2, color);
+    gfxRect(x + 2, y + 5, 4, 1, color);
+    gfxRect(x + 1, y + 6, 2, 2, color);
+    gfxRect(x + 5, y + 6, 2, 2, color);
+}
+
+static void drawChips(int x, int y, const char *tags)
+{
+    char tag[TAG_SIZE];
+    while (filtersNextTag(&tags, tag))
+    {
+        int width = gfxTextWidth(tag) + 8;
+        if (x + width > 250)
+            return;
+        gfxRound(x, y, width, 12, theme->muted);
+        gfxText(x + 4, y + 1, tag, WHITE, width);
+        x += width + 3;
+    }
+}
+
 static int slide(void)
 {
     return direction * (animation * animation / 5);
@@ -263,8 +313,9 @@ static void drawTop(void)
     if (view == VIEW_HOME || view == VIEW_LIBRARY)
     {
         int index = view == VIEW_HOME ? 0 : librarySelected;
-        if (index < libraryCount && (view == VIEW_LIBRARY || library[0].lastPlayed))
-            feature(gameForFile(library[index].file), library[index].title, library[index].file, library[index].lastPlayed);
+        const LibraryEntry *shown = view == VIEW_HOME ? library : entryAt(index);
+        if (index < (view == VIEW_HOME ? libraryCount : shelfCount) && (view == VIEW_LIBRARY || library[0].lastPlayed))
+            feature(gameForFile(shown->file), shown->title, shown->file, shown->lastPlayed);
         return;
     }
     char text[64], size[24];
@@ -273,7 +324,13 @@ static void drawTop(void)
     if (!game)
         return;
     gfxCard(6, 26, 244, 160, CARD);
-    picture(12, 32, 128, 96, artCover(game->id));
+    bool showShot = view == VIEW_DETAIL && shotIndex && shotIndex <= game->shotCount;
+    picture(12, 32, 128, 96, showShot ? shotPixels : artCover(game->id));
+    if (view == VIEW_DETAIL && game->shotCount)
+    {
+        snprintf(text, sizeof(text), "L/R  %d/%d", shotIndex + 1, game->shotCount + 1);
+        gfxText(146, 100, text, GRAY, 100);
+    }
     int line = gfxWrap(146, 32, game->name, INK, 100, 3);
     gfxText(146, 36 + line * 11, game->author, GRAY, 100);
     if (game->state == GAME_UPDATE)
@@ -284,7 +341,16 @@ static void drawTop(void)
     formatSize(size, sizeof(size), game->size);
     gfxText(146, 58 + line * 11, size, INK, 100);
     badge(146, 112, game);
-    gfxWrap(12, 134, game->description, INK, 232, 4);
+    gfxWrap(12, 134, game->description, INK, 232, view == VIEW_LIST ? 3 : 4);
+    if (view == VIEW_LIST)
+    {
+        char space[24];
+        formatSize(space, sizeof(space), freeBytes);
+        snprintf(text, sizeof(text), "%s %s", tr(STR_FREE), space);
+        gfxText(12, 171, text, GRAY, 108);
+        if (sourcesActive())
+            gfxText(128, 171, sourcesGet(sourcesActive())->name, AMBER, 118);
+    }
 }
 
 static int buttons(Button *out)
@@ -298,6 +364,14 @@ static int buttons(Button *out)
         out[count++] = (Button){ 144, 3, 56, 20, tr(STR_TAB_UPDATES), tab == 2 ? BLUE : GRAY, ACT_TAB_UPDATES };
         out[count++] = (Button){ 205, 3, 22, 20, "", theme->twilight, ACT_RELOAD };
         out[count++] = (Button){ 231, 3, 22, 20, "", theme->twilight, ACT_SETTINGS };
+        static const StringId orders[STORE_SORT_COUNT] = { STR_SORT_NAME, STR_SORT_RECENT, STR_SORT_SIZE, STR_SORT_UPDATES };
+        static char query[12];
+        snprintf(query, sizeof(query), "%.9s", searchQuery[0] ? searchQuery : tr(STR_SEARCH));
+        out[count++] = (Button){ 2, 173, 70, 18, query, searchQuery[0] ? BLUE : theme->muted, ACT_SEARCH };
+        out[count++] = (Button){ 75, 173, 72, 18, tagFilter[0] ? tagFilter : tr(STR_TAGS), tagFilter[0] ? BLUE : theme->muted, ACT_TAG };
+        out[count++] = (Button){ 150, 173, 76, 18, tr(orders[settings.storeSort]), theme->muted, ACT_SORT };
+        if (searchQuery[0] || tagFilter[0])
+            out[count++] = (Button){ 229, 173, 24, 18, "x", CORAL, ACT_CLEAR_SEARCH };
     }
     else if (view == VIEW_DETAIL && game)
     {
@@ -316,6 +390,20 @@ static int buttons(Button *out)
             out[count++] = (Button){ 28, y, 200, 24, tr(STR_DELETE), CORAL, ACT_DELETE }, y += 27;
         }
         out[count++] = (Button){ 28, y, 200, 24, tr(STR_BACK), GRAY, ACT_BACK };
+        if (game->shotCount)
+        {
+            out[count++] = (Button){ 3, 104, 20, 30, "<", theme->muted, ACT_SHOT_PREVIOUS };
+            out[count++] = (Button){ 233, 104, 20, 30, ">", theme->muted, ACT_SHOT_NEXT };
+        }
+    }
+    else if (view == VIEW_LIBRARY)
+    {
+        static const StringId filterNames[SHELF_COUNT] = { STR_TAB_ALL, STR_FAVORITES, STR_FROM_STORE, STR_OTHERS };
+        static const StringId sortNames[SHELF_SORT_COUNT] = { STR_SORT_PLAYED, STR_SORT_NAME, STR_SORT_SIZE };
+        out[count++] = (Button){ 2, 173, 62, 18, tr(filterNames[settings.shelfFilter]), BLUE, ACT_SHELF_FILTER };
+        out[count++] = (Button){ 66, 173, 62, 18, tr(sortNames[settings.shelfSort]), theme->muted, ACT_SHELF_SORT };
+        out[count++] = (Button){ 130, 173, 62, 18, tr(STR_DETAILS), theme->muted, ACT_SHELF_DETAILS };
+        out[count++] = (Button){ 194, 173, 60, 18, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_HOME)
     {
@@ -394,6 +482,8 @@ static int buttons(Button *out)
     else if (view == VIEW_SHEET)
     {
         bool installed = sheetFile[0] != '\0';
+        if (installed)
+            out[count++] = (Button){ 228, 3, 25, 20, "", collectionFavorite(sheetFile) ? AMBER : theme->muted, ACT_FAVORITE };
         out[count++] = (Button){ 4, 160, installed ? 59 : 248, 28, tr(STR_BACK), GRAY, ACT_BACK };
         if (installed)
         {
@@ -496,6 +586,8 @@ static void drawIcon(const Button *button)
         gfxRect(x + 13, y + 4, 6, 5, button->color);
         gfxRect(x + 14, y + 7, 4, 3, WHITE);
     }
+    else if (button->action == ACT_FAVORITE)
+        drawStar(x + 9, y + 5, WHITE);
     else if (button->action == ACT_SETTINGS && view == VIEW_LIST)
         for (int i = 0; i < 3; i++)
             gfxRect(x + 5, y + 4 + i * 5, 12, 2, WHITE);
@@ -540,7 +632,7 @@ static void scaled(int x, int y, int size, const u16 *pixels)
 static void drawCarousel(void)
 {
     carouselPixels = glide(carouselPixels, librarySelected * 72);
-    for (int index = 0; index < libraryCount; index++)
+    for (int index = 0; index < shelfCount; index++)
     {
         int shift = index * 72 - carouselPixels;
         if (abs(shift) > 160)
@@ -548,18 +640,18 @@ static void drawCarousel(void)
         int near = abs(shift) < 72 ? 72 - abs(shift) : 0;
         int size = 36 + near * 22 / 72;
         int left = 128 + shift - size / 2, top = 56 - size / 2 - near / 12;
-        const Game *game = gameForFile(library[index].file);
+        const Game *game = gameForFile(entryAt(index)->file);
         if (index == librarySelected)
             gfxRound(left - 8, top - 8, size + 16, size + 16, pulse());
         gfxCard(left - 6, top - 6, size + 12, size + 12, CARD);
-        scaled(left, top, size, artIcon(game ? game->id : NULL, library[index].file));
+        scaled(left, top, size, artIcon(game ? game->id : NULL, entryAt(index)->file));
         gfxRect(left - 3, top - 4, size + 6, 2, theme->selected);
     }
     gfxBold(4, 48, "<", theme->accent, 12);
     gfxBold(246, 48, ">", theme->accent, 12);
-    if (librarySelected >= libraryCount)
+    if (librarySelected >= shelfCount)
         return;
-    const LibraryEntry *item = &library[librarySelected];
+    const LibraryEntry *item = &entryAt(librarySelected)[0];
     const Game *game = gameForFile(item->file);
     int width = gfxTextWidth(item->title) > 236 ? 236 : gfxTextWidth(item->title);
     gfxBold(128 - width / 2, 104, item->title, INK, 236);
@@ -573,9 +665,9 @@ static void drawCarousel(void)
     }
     if (item->lastPlayed)
         gfxText(128 - gfxTextWidth(tr(STR_LAST_PLAYED)) / 2, 133, tr(STR_LAST_PLAYED), theme->accent, 200);
-    int thumb = 200 / libraryCount < 8 ? 8 : 200 / libraryCount;
+    int thumb = 200 / shelfCount < 8 ? 8 : 200 / shelfCount;
     gfxRect(28, 152, 200, 3, theme->border);
-    gfxRect(28 + (libraryCount > 1 ? (200 - thumb) * librarySelected / (libraryCount - 1) : 0), 152, thumb, 3, theme->accent);
+    gfxRect(28 + (shelfCount > 1 ? (200 - thumb) * librarySelected / (shelfCount - 1) : 0), 152, thumb, 3, theme->accent);
 }
 
 static void changeView(View next);
@@ -585,9 +677,9 @@ static void openSheet(void)
     const Game *game = NULL;
     sheetFile[0] = '\0';
     sheetScroll = 0;
-    if (view == VIEW_LIBRARY && librarySelected < libraryCount)
+    if (view == VIEW_LIBRARY && librarySelected < shelfCount)
     {
-        snprintf(sheetFile, sizeof(sheetFile), "%s", library[librarySelected].file);
+        snprintf(sheetFile, sizeof(sheetFile), "%s", entryAt(librarySelected)->file);
         game = gameForFile(sheetFile);
     }
     else if (view == VIEW_LIST && current())
@@ -599,6 +691,8 @@ static void openSheet(void)
     else
         return;
     sheetGame = game ? (int)(game - games) : -1;
+    if (game)
+        collectionMarkSeen(game->id);
     sheetReturn = view;
     changeView(VIEW_SHEET);
 }
@@ -620,7 +714,7 @@ static void removeGame(bool saves)
         remove(path);
     }
     storageLoadCatalog();
-    libraryScan();
+    rescan();
     filter();
     librarySelected = libraryScroll = 0;
     changeView(sheetReturn);
@@ -661,7 +755,7 @@ static void drawBottom(void)
     for (int i = 0; i < count; i++)
     {
         Button *button = &list[i];
-        if (view != VIEW_LIST && i == focus)
+        if (view != VIEW_LIST && view != VIEW_LIBRARY && i == focus)
             gfxRound(button->x - 3, button->y - 3, button->width + 6, button->height + 6, pulse());
         touchPosition held = { 0 };
         bool touching = keysHeld() & KEY_TOUCH;
@@ -687,7 +781,13 @@ static void drawBottom(void)
                 gfxRound(2, y - 2, 244, 36, pulse());
             gfxCard(4, y, 240, 32, index == selected ? theme->selected : CARD);
             picture(6, y, 32, 32, artIcon(item->id, item->file));
-            gfxText(44, y + 5, item->name, INK, 192);
+            bool fresh = !collectionSeen(item->id);
+            gfxText(44, y + 5, item->name, INK, fresh ? 152 : 192);
+            if (fresh)
+            {
+                gfxRound(200, y + 3, 40, 12, CORAL);
+                gfxText(203, y + 4, tr(STR_NEW), WHITE, 38);
+            }
             char size[24], text[48];
             formatSize(size, sizeof(size), item->size);
             snprintf(text, sizeof(text), "v%s  %s", item->version, size);
@@ -702,17 +802,12 @@ static void drawBottom(void)
             gfxRect(250, LIST_TOP, 4, ROWS * ROW_HEIGHT, SHADOW);
             gfxRect(250, LIST_TOP + scroll * ROWS * ROW_HEIGHT / visibleCount, 4, ROWS * ROWS * ROW_HEIGHT / visibleCount, CYAN);
         }
-        char space[24], line[48];
-        formatSize(space, sizeof(space), freeBytes);
-        snprintf(line, sizeof(line), "%s %s", tr(STR_FREE), space);
-        gfxText(6, 178, line, GRAY, 108);
-        if (sourcesActive())
-            gfxText(120, 178, sourcesGet(sourcesActive())->name, AMBER, 132);
     }
     else if (view == VIEW_DETAIL && game)
     {
         gfxWrap(12, 12, game->name, INK, 232, 2);
         badge(12, 38, game);
+        drawChips(96, 38, game->tags);
     }
     else if (view == VIEW_CONFIRM && game)
     {
@@ -741,15 +836,15 @@ static void drawBottom(void)
         gfxClip(2, 168);
         if (settings.carousel)
             drawCarousel();
-        for (int index = settings.carousel ? libraryCount : libraryPixels / 32; index <= libraryPixels / 32 + 5 && index < libraryCount; index++)
+        for (int index = settings.carousel ? shelfCount : libraryPixels / 32; index <= libraryPixels / 32 + 5 && index < shelfCount; index++)
         {
-            const Game *game = gameForFile(library[index].file);
+            const Game *game = gameForFile(entryAt(index)->file);
             int y = 6 + index * 32 - libraryPixels;
             if (index == librarySelected)
                 gfxRound(4, y - 2, 246, 31, pulse());
             gfxCard(6, y, 242, 27, index == librarySelected ? theme->selected : CARD);
-            picture(10, y - 2, 32, 32, artIcon(game ? game->id : NULL, library[index].file));
-            gfxBold(48, y + 4, library[index].title, INK, 186);
+            picture(10, y - 2, 32, 32, artIcon(game ? game->id : NULL, entryAt(index)->file));
+            gfxBold(48, y + 4, entryAt(index)->title, INK, 186);
             if (game)
             {
                 char meta[32];
@@ -758,24 +853,16 @@ static void drawBottom(void)
                 if (game->state == GAME_UPDATE)
                     gfxRound(228, y + 16, 8, 8, AMBER);
             }
-            if (library[index].lastPlayed)
+            if (entryAt(index)->lastPlayed)
                 gfxRound(214, y + 16, 8, 8, theme->accent);
+            if (collectionFavorite(entryAt(index)->file))
+                drawStar(200, y + 16, AMBER);
             if (index == librarySelected)
                 gfxBold(238, y + 8, ">", theme->accent, 12);
         }
         gfxClip(0, 192);
-        if (!libraryCount)
+        if (!shelfCount)
             gfxText(20, 80, tr(STR_EMPTY), GRAY, 230);
-        static const char *const keys[4] = { "A", "B", "Y", "START" };
-        const char *const actions[4] = { tr(STR_PLAY), tr(STR_BACK), tr(STR_DETAILS), "TWiLight" };
-        for (int i = 0, x = 3; i < 4; i++)
-        {
-            int width = gfxTextWidth(keys[i]) + 8;
-            gfxRound(x, 174, width, 14, theme->muted);
-            gfxText(x + 4, 176, keys[i], WHITE, width);
-            gfxText(x + width + 3, 176, actions[i], INK, 80);
-            x += width + gfxTextWidth(actions[i]) + 9;
-        }
     }
     else if (view == VIEW_UPDATE)
         {
@@ -790,15 +877,16 @@ static void drawBottom(void)
     else if (view == VIEW_SHEET)
     {
         const Game *game = sheetGame >= 0 ? &games[sheetGame] : NULL;
-        gfxBold(12, 8, game ? game->name : sheetFile, INK, 232);
+        gfxBold(12, 8, game ? game->name : sheetFile, INK, 212);
         if (game)
         {
             char meta[96], size[24];
             formatSize(size, sizeof(size), game->size);
             snprintf(meta, sizeof(meta), "%s · v%s · %s", game->author, game->version, size);
-            gfxText(12, 22, meta, GRAY, 232);
+            gfxText(12, 20, meta, GRAY, 212);
+            drawChips(12, 32, game->tags);
         }
-        int lines = gfxScroll(12, 42, game ? game->description : sheetFile, INK, 232, sheetScroll, 10);
+        int lines = gfxScroll(12, 47, game ? game->description : sheetFile, INK, 232, sheetScroll, 10);
         if (sheetScroll > (lines > 10 ? lines - 10 : 0))
             sheetScroll = lines > 10 ? lines - 10 : 0;
     }
@@ -901,6 +989,11 @@ static void changeView(View next)
         [VIEW_REPAIR] = 3, [VIEW_BATTERY] = 4, [VIEW_BUSY] = 4, [VIEW_ERROR] = 4, [VIEW_SAVES_CONFIRM] = 4, [VIEW_ROLLBACK] = 4,
         [VIEW_STORAGE] = 4, [VIEW_RECEIVED] = 4, [VIEW_SOURCE_DELETE] = 4, [VIEW_KEYBOARD] = 4 };
     direction = depth[next] < depth[view] ? -1 : 1;
+    if (next == VIEW_DETAIL && view == VIEW_LIST && current())
+    {
+        shotIndex = 0;
+        collectionMarkSeen(current()->id);
+    }
     if (next == VIEW_BUSY)
         waitReset();
     animation = next == VIEW_BUSY ? 0 : 12;
@@ -1042,6 +1135,7 @@ static void play(const char *file)
 {
     char path[160];
     snprintf(path, sizeof(path), ROMS_DIR "/%s", file);
+    collectionTouchRecent(file);
     libraryLaunch(path);
     restoreServices();
     notify(STR_LAUNCH_FAILED);
@@ -1134,7 +1228,7 @@ static void receive(void)
         error = lanReceive(&received, &transferTotal, tick);
     }
     storageLoadCatalog();
-    libraryScan();
+    rescan();
     filter();
     librarySelected = libraryScroll = 0;
     freeBytes = storageFreeBytes();
@@ -1251,6 +1345,61 @@ static void acceptKeyboard(void)
     switchSource(slot);
 }
 
+static void showShot(int step)
+{
+    const Game *game = current();
+    if (!game || !game->shotCount)
+        return;
+    int next = (shotIndex + step + game->shotCount + 1) % (game->shotCount + 1);
+    if (next)
+    {
+        char key[64];
+        snprintf(key, sizeof(key), "%s-%s", game->id, game->shotHash[next - 1]);
+        if (!storageLoadImage("shots", key, shotPixels, 128 * 96))
+        {
+            downloading = cancelRequested = receiving = false;
+            busyTitle = STR_SYNCING;
+            transferTotal = 0;
+            changeView(VIEW_BUSY);
+            render();
+            NetError error = syncShot(game, next - 1, tick);
+            changeView(VIEW_DETAIL);
+            if (error != NET_OK || !storageLoadImage("shots", key, shotPixels, 128 * 96))
+            {
+                shotIndex = 0;
+                notify(error != NET_OK ? errorText(error) : STR_WRITE_ERROR);
+                return;
+            }
+        }
+    }
+    shotIndex = next;
+}
+
+static void cycleTag(void)
+{
+    static char tags[MAX_TAGS][TAG_SIZE];
+    int count = filtersTags(tags), next = 0;
+    while (next < count && strcmp(tags[next], tagFilter))
+        next++;
+    next = tagFilter[0] ? next + 1 : 0;
+    strcpy(tagFilter, next < count ? tags[next] : "");
+}
+
+static void refreshStore(void)
+{
+    selected = scroll = 0;
+    filter();
+}
+
+static void finishSearch(bool accepted)
+{
+    if (accepted)
+        snprintf(searchQuery, sizeof(searchQuery), "%s", keyboardText());
+    searching = false;
+    changeView(VIEW_LIST);
+    refreshStore();
+}
+
 static void run(Action action)
 {
     sfxPlay(action == ACT_BACK ? SFX_BACK : SFX_CONFIRM, settings.sound);
@@ -1314,6 +1463,52 @@ static void run(Action action)
             notify(ok ? STR_DELETED : STR_WRITE_ERROR);
             break;
         }
+        case ACT_SEARCH:
+            searching = true;
+            keyboardOpen(tr(STR_SEARCH_TITLE), searchQuery, KEYBOARD_TEXT, sizeof(searchQuery) - 1);
+            changeView(VIEW_KEYBOARD);
+            break;
+        case ACT_TAG:
+            cycleTag();
+            refreshStore();
+            break;
+        case ACT_SORT:
+            settings.storeSort = (settings.storeSort + 1) % STORE_SORT_COUNT;
+            storageSaveSettings();
+            refreshStore();
+            break;
+        case ACT_CLEAR_SEARCH:
+            searchQuery[0] = tagFilter[0] = '\0';
+            refreshStore();
+            break;
+        case ACT_SHOT_PREVIOUS:
+            showShot(-1);
+            break;
+        case ACT_SHOT_NEXT:
+            showShot(1);
+            break;
+        case ACT_FAVORITE:
+            if (!collectionToggleFavorite(sheetFile))
+                notify(STR_WRITE_ERROR);
+            arrange();
+            for (int i = 0; i < shelfCount; i++)
+                if (!strcmp(entryAt(i)->file, sheetFile))
+                    librarySelected = i;
+            libraryScroll = librarySelected < 5 ? 0 : librarySelected - 4;
+            break;
+        case ACT_SHELF_FILTER:
+        case ACT_SHELF_SORT:
+            if (action == ACT_SHELF_FILTER)
+                settings.shelfFilter = (settings.shelfFilter + 1) % SHELF_COUNT;
+            else
+                settings.shelfSort = (settings.shelfSort + 1) % SHELF_SORT_COUNT;
+            storageSaveSettings();
+            librarySelected = libraryScroll = libraryPixels = carouselPixels = 0;
+            arrange();
+            break;
+        case ACT_SHELF_DETAILS:
+            openSheet();
+            break;
         case ACT_UTILS:
             openUtilities();
             break;
@@ -1346,6 +1541,7 @@ static void run(Action action)
                 verify();
             break;
         case ACT_REPAIR:
+            searchQuery[0] = tagFilter[0] = '\0';
             setTab(0);
             for (int i = 0; i < visibleCount; i++)
                 if (visible[i] == toolGame)
@@ -1384,8 +1580,9 @@ static void run(Action action)
             transfer(false);
             break;
         case ACT_LIBRARY:
-            libraryScan();
+            rescan();
             librarySelected = libraryScroll = libraryPixels = carouselPixels = 0;
+            arrange();
             changeView(VIEW_LIBRARY);
             break;
         case ACT_STORE:
@@ -1537,23 +1734,23 @@ static void tap(int x, int y)
         }
     if (view == VIEW_LIBRARY && settings.carousel)
     {
-        if (y > 100 || !libraryCount)
+        if (y > 100 || !shelfCount)
             return;
         int step = x < 20 ? -1 : x > 236 ? 1 : (x - 128 + (x < 128 ? -36 : 36)) / 72;
         int next = librarySelected + step;
         if (!step)
-            play(library[librarySelected].file);
-        else if (next >= 0 && next < libraryCount)
+            play(entryAt(librarySelected)->file);
+        else if (next >= 0 && next < shelfCount)
         {
             librarySelected = next;
             sfxPlay(SFX_MOVE, settings.sound);
         }
         return;
     }
-    if (view == VIEW_LIBRARY && y >= 6 && y < 166 && libraryScroll + (y - 6) / 32 < libraryCount)
+    if (view == VIEW_LIBRARY && y >= 6 && y < 166 && libraryScroll + (y - 6) / 32 < shelfCount)
     {
         librarySelected = libraryScroll + (y - 6) / 32;
-        play(library[librarySelected].file);
+        play(entryAt(librarySelected)->file);
         return;
     }
     int row = sourceScroll + (y - 4) / SOURCE_ROW_HEIGHT;
@@ -1590,6 +1787,7 @@ int main(int argc, char **argv)
     {
         storageLoadSettings();
         sourcesLoad();
+        collectionLoad();
     }
     gfxTheme(settings.dark, settings.accent);
     pmSetSleepAllowed(false);
@@ -1599,7 +1797,7 @@ int main(int argc, char **argv)
     if (sdReady)
     {
         storageLoadCatalog();
-        libraryScan();
+        rescan();
     }
     keysSetRepeat(20, 5);
     sfxPlay(SFX_CONFIRM, settings.sound);
@@ -1674,7 +1872,9 @@ int main(int argc, char **argv)
             {
                 sfxPlay(result == KEYBOARD_ACCEPTED ? SFX_CONFIRM : SFX_BACK, settings.sound);
                 swallowInput = true;
-                if (result == KEYBOARD_ACCEPTED)
+                if (searching)
+                    finishSearch(result == KEYBOARD_ACCEPTED);
+                else if (result == KEYBOARD_ACCEPTED)
                     acceptKeyboard();
                 else
                     showSources();
@@ -1712,10 +1912,10 @@ int main(int argc, char **argv)
         if ((keysUp() & KEY_TOUCH) && !(view == VIEW_GIFT && !giftRevealed()))
         {
             int swipe = touch.px - startX;
-            if (view == VIEW_LIBRARY && settings.carousel && abs(swipe) > 16 && libraryCount)
+            if (view == VIEW_LIBRARY && settings.carousel && abs(swipe) > 16 && shelfCount)
             {
                 int next = librarySelected - (swipe / 56 ? swipe / 56 : swipe > 0 ? 1 : -1);
-                librarySelected = next < 0 ? 0 : next >= libraryCount ? libraryCount - 1 : next;
+                librarySelected = next < 0 ? 0 : next >= shelfCount ? shelfCount - 1 : next;
                 sfxPlay(SFX_MOVE, settings.sound);
             }
             else if (!dragging)
@@ -1735,10 +1935,12 @@ int main(int argc, char **argv)
 
         if (view == VIEW_LIBRARY)
         {
+            if (down & (KEY_L | KEY_R))
+                run(down & KEY_L ? ACT_SHELF_FILTER : ACT_SHELF_SORT);
             if (libraryCount && (repeat & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)))
                 {
                 int step = repeat & (KEY_UP | KEY_LEFT) ? -1 : 1;
-                if (librarySelected + step < 0 || librarySelected + step >= libraryCount)
+                if (librarySelected + step < 0 || librarySelected + step >= shelfCount)
                 {
                     libraryPixels += step * 14;
                     carouselPixels += step * 20;
@@ -1756,8 +1958,8 @@ int main(int argc, char **argv)
                 launchTwilight();
             if (down & KEY_B)
                 run(ACT_BACK);
-            else if ((down & KEY_A) && librarySelected < libraryCount)
-                play(library[librarySelected].file);
+            else if ((down & KEY_A) && librarySelected < shelfCount)
+                play(entryAt(librarySelected)->file);
         }
         else if (view == VIEW_SOURCES)
         {
@@ -1809,6 +2011,11 @@ int main(int argc, char **argv)
                     touchRead(&point);
                 if ((down & KEY_A) || ((down & KEY_TOUCH) && giftHit(point.px, point.py)))
                     giftOpen();
+                continue;
+            }
+            if (view == VIEW_DETAIL && (down & (KEY_L | KEY_R)))
+            {
+                run(down & KEY_L ? ACT_SHOT_PREVIOUS : ACT_SHOT_NEXT);
                 continue;
             }
             if (view == VIEW_SETTINGS && (down & (KEY_L | KEY_R)))

@@ -5,6 +5,8 @@
 #include "config.h"
 #include "i18n.h"
 
+#define MAX_SHOTS 3
+
 typedef enum { GAME_NOT_INSTALLED, GAME_INSTALLED, GAME_UPDATE } GameState;
 
 typedef struct {
@@ -22,6 +24,13 @@ typedef struct {
     char coverPath[80];
     char iconHash[12];
     char coverHash[12];
+    char tags[96];
+    char players[9];
+    char addedDate[11];
+    char changelog[168];
+    char shotPath[MAX_SHOTS][80];
+    char shotHash[MAX_SHOTS][12];
+    int shotCount;
     int versionCode;
     int localVersionCode;
     uint32_t size;
@@ -36,6 +45,9 @@ typedef struct {
     int celebrated;
     bool dark;
     int accent;
+    int storeSort;
+    int shelfFilter;
+    int shelfSort;
 } Settings;
 
 typedef struct {

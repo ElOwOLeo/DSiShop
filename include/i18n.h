@@ -85,6 +85,18 @@
     X(SPACE, "Espacio", "Space") \
     X(WIPE, "Limpiar", "Clear") \
     X(ACCEPT, "Aceptar", "Accept") \
+    X(SEARCH, "Buscar", "Search") \
+    X(SEARCH_TITLE, "Buscar juego, autor o tag", "Search game, author or tag") \
+    X(TAGS, "Tags", "Tags") \
+    X(SORT_NAME, "A-Z", "A-Z") \
+    X(SORT_RECENT, "Recientes", "Newest") \
+    X(SORT_SIZE, "Tamaño", "Size") \
+    X(SORT_UPDATES, "Updates", "Updates") \
+    X(SORT_PLAYED, "Jugados", "Played") \
+    X(NEW, "NUEVO", "NEW") \
+    X(FAVORITES, "Favoritos", "Favorites") \
+    X(FROM_STORE, "Tienda", "Store") \
+    X(OTHERS, "Otros", "Others") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \

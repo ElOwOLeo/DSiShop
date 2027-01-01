@@ -323,6 +323,16 @@ static NetError syncImage(const char *kind, const char *id, const char *relative
     return NET_OK;
 }
 
+NetError syncShot(const Game *game, int index, NetTick tick)
+{
+    char key[64];
+    NetError error = netStart(tick);
+    if (error != NET_OK)
+        return error;
+    snprintf(key, sizeof(key), "%s-%s", game->id, game->shotHash[index]);
+    return syncImage("shots", key, game->shotPath[index], game->shotHash[index], 24576, tick);
+}
+
 NetError syncStore(NetTick tick)
 {
     NetError error = netStart(tick);
