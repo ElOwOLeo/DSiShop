@@ -5,6 +5,7 @@
 
 #include <time.h>
 
+#include "accent.h"
 #include "art.h"
 #include "collection.h"
 #include "d2d.h"
@@ -95,7 +96,9 @@ static char searchQuery[32], tagFilter[TAG_SIZE];
 typedef enum { INPUT_SOURCE, INPUT_SEARCH, INPUT_NAME, INPUT_PEER } InputPurpose;
 
 static InputPurpose purpose;
-static bool queueRunning, queueAborted;
+static bool queueRunning, queueAborted, checkingUpdate, updateAvailable, updateChecked;
+static int homeInstalled, homeUpdates;
+static char homeNewest[64];
 static int queuePosition, queueScroll, giftCursor = -1;
 static SystemInfo systemInfo;
 static View rollbackReturn;
@@ -248,6 +251,14 @@ static void drawBar(void)
     if (netOnline())
         for (int i = 0; i < 3; i++)
             gfxRect(180 + i * 5, 12 - i * 3, 3, 3 + i * 3, WHITE);
+    if (checkingUpdate)
+        for (int i = 0; i < 3; i++)
+            gfxRect(166 + i * 4, (frameCount / 8 % 3) == (unsigned)i ? 7 : 10, 2, 2, WHITE);
+    else if (updateAvailable && !showFps)
+    {
+        gfxRound(118, 3, 54, 13, AMBER);
+        gfxText(122, 4, tr(STR_UPDATE_PILL), WHITE, 48);
+    }
 }
 
 static void feature(const Game *game, const char *title, const char *file, bool last)
@@ -270,7 +281,40 @@ static void feature(const Game *game, const char *title, const char *file, bool 
         gfxRound(144, 112, gfxTextWidth(tr(STR_LAST_PLAYED)) + 8, 14, theme->accent);
         gfxText(148, 114, tr(STR_LAST_PLAYED), WHITE, 96);
     }
-    gfxWrap(12, 134, game ? game->description : file, INK, 232, 4);
+    gfxWrap(12, 134, game ? game->description : file, INK, 232, view == VIEW_HOME ? 2 : 4);
+}
+
+static void refreshHome(void)
+{
+    const char *newestDate = "";
+    homeInstalled = homeUpdates = 0;
+    homeNewest[0] = '\0';
+    for (int i = 0; i < gameCount; i++)
+    {
+        homeInstalled += games[i].state != GAME_NOT_INSTALLED;
+        homeUpdates += games[i].state == GAME_UPDATE;
+        if (games[i].addedDate[0] && strcmp(games[i].addedDate, newestDate) > 0)
+        {
+            newestDate = games[i].addedDate;
+            snprintf(homeNewest, sizeof(homeNewest), "%s", games[i].name);
+        }
+    }
+    freeBytes = storageFreeBytes();
+}
+
+static void drawHomeSummary(int y)
+{
+    char line[96], space[24];
+    formatSize(space, sizeof(space), freeBytes);
+    snprintf(line, sizeof(line), "%s %s  -  %s %d", tr(STR_FREE), space, tr(STR_INSTALLED_COUNT), homeInstalled);
+    gfxText(12, y, line, GRAY, 232);
+    snprintf(line, sizeof(line), "%s %d", tr(STR_PENDING_UPDATES), homeUpdates);
+    gfxText(12, y + 12, line, homeUpdates ? AMBER : GRAY, 92);
+    if (homeNewest[0])
+    {
+        snprintf(line, sizeof(line), "%s %s", tr(STR_NEWEST), homeNewest);
+        gfxText(108, y + 12, line, BLUE, 136);
+    }
 }
 
 static LibraryEntry *entryAt(int index)
@@ -337,7 +381,17 @@ static void drawTop(void)
         int index = view == VIEW_HOME ? 0 : librarySelected;
         const LibraryEntry *shown = view == VIEW_HOME ? library : entryAt(index);
         if (index < (view == VIEW_HOME ? libraryCount : shelfCount) && (view == VIEW_LIBRARY || library[0].lastPlayed))
+        {
             feature(gameForFile(shown->file), shown->title, shown->file, shown->lastPlayed);
+            if (view == VIEW_HOME)
+                drawHomeSummary(160);
+        }
+        else if (view == VIEW_HOME)
+        {
+            gfxCard(6, 26, 244, 160, CARD);
+            gfxBold(12, 44, tr(STR_SUMMARY), INK, 232);
+            drawHomeSummary(76);
+        }
         return;
     }
     char text[64], size[24];
@@ -363,6 +417,8 @@ static void drawTop(void)
     formatSize(size, sizeof(size), game->size);
     gfxText(146, 58 + line * 11, size, INK, 100);
     badge(146, 112, game);
+    if (view == VIEW_DETAIL || view == VIEW_SHEET)
+        gfxRect(12, 28, 232, 3, accentFromCover(game->coverHash, artCover(game->id), settings.dark, theme->accent));
     if (view == VIEW_DETAIL && game->state == GAME_UPDATE && game->changelog[0])
         gfxWrap(12, 130, game->changelog, BLUE, 232, 5);
     else
@@ -724,12 +780,15 @@ static void drawIcon(const Button *button)
         gfxRound(x + 46, y + 14, 20, 20, WHITE);
         gfxRound(x + 50, y + 18, 12, 14, button->color);
         gfxRound(x + 34, y + 26, 44, 38, WHITE);
-        for (int i = 0; i < gameCount; i++)
-            if (games[i].state == GAME_UPDATE)
-            {
-                gfxRound(x + 92, y + 6, 12, 12, AMBER);
-                break;
-            }
+        if (homeUpdates)
+        {
+            char count[16];
+            snprintf(count, sizeof(count), "%d", homeUpdates > 9 ? 9 : homeUpdates);
+            if (homeUpdates > 9)
+                strcat(count, "+");
+            gfxRound(x + 88, y + 5, 19, 14, AMBER);
+            gfxText(x + 98 - gfxTextWidth(count) / 2, y + 7, count, WHITE, 18);
+        }
     }
     const char *label = tr(button->action == ACT_LIBRARY ? STR_LIBRARY : STR_HOME_STORE);
     gfxBold(x + (112 - gfxTextWidth(label)) / 2, y + 70, label, WHITE, 108);
@@ -1015,6 +1074,7 @@ static void drawBottom(void)
         gfxWrap(12, 12, game->name, INK, 232, 2);
         badge(12, 38, game);
         drawChips(96, 38, game->tags);
+        gfxRect(12, 5, 232, 3, accentFromCover(game->coverHash, artCover(game->id), settings.dark, theme->accent));
     }
     else if (view == VIEW_CONFIRM && game)
     {
@@ -1098,6 +1158,8 @@ static void drawBottom(void)
     {
         const Game *game = sheetGame >= 0 ? &games[sheetGame] : NULL;
         gfxBold(12, 8, game ? game->name : sheetFile, INK, 212);
+        if (game)
+            gfxRect(4, 8, 4, 140, accentFromCover(game->coverHash, artCover(game->id), settings.dark, theme->accent));
         if (game)
         {
             char meta[96], size[24];
@@ -1232,6 +1294,8 @@ static void changeView(View next)
     }
     if (next == VIEW_BUSY)
         waitReset();
+    if (next == VIEW_HOME)
+        refreshHome();
     animation = next == VIEW_BUSY ? 0 : 12;
     view = next;
     focus = 0;
@@ -1296,6 +1360,8 @@ static void transfer(bool download)
     giftCursor = QUEUE_CAPACITY;
     if (download && lastError == NET_OK)
         profileUnlock(ACH_DOWNLOAD);
+    if (download && lastError == NET_OK)
+        rescan();
     checkCollection();
     changeView(download && lastError == NET_OK ? VIEW_GIFT : VIEW_LIST);
     if (download && lastError == NET_OK)
@@ -1322,6 +1388,11 @@ static void checkUpdate(bool manual)
     changeView(VIEW_BUSY);
     NetError error = updateCheck(&update, tick);
     changeView(VIEW_LIST);
+    if (error == NET_OK)
+    {
+        updateChecked = true;
+        updateAvailable = update.build > APP_BUILD && APP_BUILD > 0;
+    }
     if (error == NET_OK && update.build > APP_BUILD && APP_BUILD > 0)
     {
         changeView(VIEW_UPDATE);
@@ -1397,6 +1468,33 @@ static void launchTwilight(void)
     notify(STR_LAUNCH_FAILED);
 }
 
+static bool quietTick(void)
+{
+    if (frameCount != drawnFrame)
+    {
+        drawnFrame = frameCount;
+        render();
+    }
+    scanKeys();
+    if (!keysDown())
+        return true;
+    swallowInput = true;
+    return false;
+}
+
+static void checkUpdateQuietly(void)
+{
+    checkingUpdate = true;
+    NetError error = updateCheck(&update, quietTick);
+    checkingUpdate = false;
+    if (error != NET_OK)
+        return;
+    updateChecked = true;
+    updateAvailable = update.build > APP_BUILD && APP_BUILD > 0;
+    if (updateAvailable)
+        notify(STR_UPDATE_HINT);
+}
+
 static void openStore(void)
 {
     changeView(VIEW_LIST);
@@ -1404,8 +1502,8 @@ static void openStore(void)
     scanKeys();
     if (sdReady && !(keysHeld() & KEY_B))
         transfer(false);
-    if (view == VIEW_LIST && netOnline())
-        checkUpdate(false);
+    if (view == VIEW_LIST && netOnline() && !updateChecked)
+        checkUpdateQuietly();
 }
 
 static void selectTool(void)

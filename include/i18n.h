@@ -144,6 +144,11 @@
     X(ACH_HOUR, "Logro: 1 hora de juego", "Badge: 1 hour played") \
     X(ACH_GIFT, "Logro: Primer regalo abierto", "Badge: First gift opened") \
     X(ACH_STARS, "Logro: Récord de estrellas", "Badge: Star record") \
+    X(UPDATE_PILL, "Update", "Update") \
+    X(UPDATE_HINT, "Hay update: Ajustes > Sistema", "Update: Settings > System") \
+    X(INSTALLED_COUNT, "Instalados", "Installed") \
+    X(PENDING_UPDATES, "Updates", "Updates") \
+    X(NEWEST, "Nuevo:", "New:") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \
