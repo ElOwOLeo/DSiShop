@@ -7,6 +7,7 @@
 
 #include "sources.h"
 #include "sync.h"
+#include "activity.h"
 
 #define MARGIN (2 * 1024 * 1024)
 #define MAX_RETRIES 3
@@ -63,6 +64,7 @@ static void absorb(Output *output, const void *data, size_t length)
 
 static bool writeSink(const void *data, size_t length, void *context)
 {
+    activityPulse();
     Output *output = context;
     if (length > output->limit - output->length)
     {

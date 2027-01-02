@@ -3,6 +3,7 @@
 #include <strings.h>
 
 #include "collection.h"
+#include "activity.h"
 #include "config.h"
 #include "maint.h"
 
@@ -37,6 +38,7 @@ static void load(NameList *list)
 
 static bool store(const NameList *list)
 {
+    activityPulse();
     char temporary[128];
     snprintf(temporary, sizeof(temporary), "%s.tmp", list->path);
     FILE *file = fopen(temporary, "w");

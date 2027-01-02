@@ -21,7 +21,11 @@ extern const ThemePalette *theme;
 #define CORAL theme->danger
 #define BLUE theme->action
 
-void gfxTheme(bool dark, int accent);
+typedef enum { THEME_LIGHT, THEME_DARK, THEME_AUTO, THEME_EMERALD, THEME_SUNSET, THEME_PURPLE, THEME_COUNT } ThemeMode;
+
+void gfxTheme(int mode, bool night, int accent);
+bool gfxThemeIsDark(void);
+void gfxScene(int phase, int minutes, bool festive);
 int gfxScroll(int x, int y, const char *text, u16 color, int width, int first, int count);
 void gfxLogo(int x, int y, unsigned frame);
 void gfxBackground(unsigned frame);

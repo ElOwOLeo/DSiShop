@@ -84,17 +84,54 @@ static const ThemePalette dark = {
 
 static u16 mix(u16 from, u16 to, int step, int steps);
 
+static const ThemePalette extras[3] = {
+    { COLOR(6, 40, 32), COLOR(10, 62, 50), COLOR(20, 86, 68), COLOR(14, 56, 46), COLOR(30, 96, 76), COLOR(3, 24, 20),
+      COLOR(236, 253, 245), COLOR(150, 200, 180), COLOR(52, 211, 153), COLOR(22, 88, 70), COLOR(5, 150, 105), COLOR(79, 110, 220),
+      COLOR(217, 119, 6), COLOR(220, 70, 70), COLOR(13, 148, 110), COLOR(6, 95, 70) },
+    { COLOR(255, 241, 230), COLOR(255, 214, 190), COLOR(250, 196, 170), COLOR(255, 252, 248), COLOR(246, 206, 184), COLOR(228, 180, 160),
+      COLOR(72, 36, 30), COLOR(140, 92, 82), COLOR(234, 88, 60), COLOR(255, 228, 214), COLOR(22, 150, 100), COLOR(140, 90, 200),
+      COLOR(217, 119, 6), COLOR(210, 55, 60), COLOR(224, 92, 52), COLOR(224, 92, 52) },
+    { COLOR(30, 18, 52), COLOR(52, 32, 84), COLOR(72, 48, 112), COLOR(46, 30, 74), COLOR(82, 58, 122), COLOR(18, 10, 32),
+      COLOR(245, 240, 255), COLOR(180, 166, 214), COLOR(168, 120, 245), COLOR(72, 46, 120), COLOR(5, 150, 105), COLOR(99, 102, 241),
+      COLOR(217, 119, 6), COLOR(220, 70, 100), COLOR(124, 82, 210), COLOR(88, 50, 160) } };
+
 static ThemePalette palette;
 const ThemePalette *theme = &palette;
+static bool darkTheme;
+static int scenePhase = 1, sceneMinutes = 720;
+static bool sceneFestive;
 
-void gfxTheme(bool useDark, int accent)
+void gfxTheme(int mode, bool night, int accent)
 {
     static const u16 accents[5] = { COLOR(14, 165, 233), COLOR(16, 185, 129), COLOR(244, 98, 90), COLOR(147, 110, 230), COLOR(230, 150, 10) };
-    palette = useDark ? dark : light;
-    u16 color = accents[accent % 5];
-    palette.accent = palette.bar = palette.action = color;
-    palette.selected = mix(color, palette.card, 4, 5);
+    if (mode >= THEME_EMERALD && mode < THEME_COUNT)
+    {
+        palette = extras[mode - THEME_EMERALD];
+        darkTheme = mode != THEME_SUNSET;
+    }
+    else
+    {
+        darkTheme = mode == THEME_DARK || (mode == THEME_AUTO && night);
+        palette = darkTheme ? dark : light;
+        u16 color = accents[accent % 5];
+        palette.accent = palette.bar = palette.action = color;
+        palette.selected = mix(color, palette.card, 4, 5);
+    }
     backdropReady = false;
+}
+
+bool gfxThemeIsDark(void)
+{
+    return darkTheme;
+}
+
+void gfxScene(int phase, int minutes, bool festive)
+{
+    if (phase != scenePhase)
+        backdropReady = false;
+    scenePhase = phase;
+    sceneMinutes = minutes;
+    sceneFestive = festive;
 }
 
 static u16 mix(u16 from, u16 to, int step, int steps)
@@ -108,21 +145,51 @@ static u16 mix(u16 from, u16 to, int step, int steps)
     return result;
 }
 
+static void decorate(unsigned frame)
+{
+    if (scenePhase == 3)
+    {
+        for (int i = 0; i < 24; i++)
+            if ((frame / 16 + i) % 7)
+                gfxRect((i * 53 + frame / 64) % 256 - offset, 22 + i * 37 % 150, 1 + (i % 5 == 0), 1 + (i % 5 == 0), COLOR(210, 220, 255));
+        int moon = 16 + (sceneMinutes + 300) % 1440 * 212 / 720;
+        gfxRound(moon - offset, 26, 13, 13, COLOR(232, 236, 255));
+        gfxRound(moon + 4 - offset, 24, 11, 11, mix(COLOR(12, 20, 56), theme->top, 1, 2));
+        int shot = frame % 900;
+        if (shot < 30)
+            for (int i = 0; i < 6; i++)
+                gfxRect(30 + shot * 6 - i * 4 - offset, 30 + shot * 2 - i, 3, 1, i ? theme->muted : WHITE);
+        return;
+    }
+    int sun = 16 + (sceneMinutes - 300) * 212 / 900;
+    gfxRound(sun - offset, 28, 14, 14, scenePhase == 1 ? COLOR(255, 224, 90) : COLOR(255, 160, 80));
+    u16 cloud = mix(WHITE, theme->top, 1, 2);
+    for (int i = 0; i < 3; i++)
+    {
+        int x = (int)((i * 110 + frame / (7 + i * 4)) % 320) - 48 - offset, y = 34 + i * 52;
+        gfxRound(x, y + 5, 42, 10, cloud);
+        gfxRound(x + 8, y, 22, 14, cloud);
+    }
+}
+
 void gfxBackground(unsigned frame)
 {
     if (!backdropReady)
     {
+        static const u16 sky[4][2] = { { COLOR(122, 132, 210), COLOR(255, 190, 150) }, { COLOR(110, 190, 250), COLOR(214, 240, 255) },
+            { COLOR(110, 70, 150), COLOR(255, 140, 80) }, { COLOR(8, 14, 44), COLOR(30, 48, 100) } };
+        u16 upper = mix(sky[scenePhase][0], theme->top, 1, 2), lower = mix(sky[scenePhase][1], theme->bottom, 1, 2);
         for (int i = 0; i < PIXELS; i++)
-            backdrop[i] = mix(theme->top, theme->bottom, i / SCREEN_WIDTH, SCREEN_HEIGHT);
+            backdrop[i] = mix(upper, lower, i / SCREEN_WIDTH / 16, SCREEN_HEIGHT / 16);
         backdropReady = true;
     }
     memcpy(target, backdrop, sizeof(backdrop));
-    int drift = frame / 6 % 32;
-    for (int y = drift - 32; y < SCREEN_HEIGHT; y += 32)
-        for (int x = drift - 32; x < SCREEN_WIDTH; x += 32)
+    decorate(frame);
+    if (sceneFestive)
+        for (int i = 0; i < 18; i++)
         {
-            gfxRect(x - offset + 1, y, 1, 3, theme->pattern);
-            gfxRect(x - offset, y + 1, 3, 1, theme->pattern);
+            static const u16 colors[3] = { COLOR(250, 204, 21), COLOR(236, 72, 153), COLOR(56, 189, 248) };
+            gfxRect((i * 71 + frame / 9) % 256 - offset, (i * 43 + frame / 3) % 192, 2, 3, colors[i % 3]);
         }
 }
 
@@ -136,7 +203,7 @@ void gfxCard(int x, int y, int width, int height, u16 color)
 void gfxButton(int x, int y, int width, int height, u16 color, bool pressed)
 {
     u16 shade = mix(color, BIT(15), 1, 3);
-    int top = y + (pressed ? 2 : 0);
+    int top = y + (pressed ? 1 : 0);
     gfxRound(x, y + 3, width, height - 3, shade);
     gfxRound(x, top, width, height - 3, color);
     gfxRect(x + 4, top + 1, width - 8, 1, mix(color, 0xFFFF, 1, 3));

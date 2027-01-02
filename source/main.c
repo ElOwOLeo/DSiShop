@@ -6,6 +6,8 @@
 #include <time.h>
 
 #include "accent.h"
+#include "activity.h"
+#include "ambient.h"
 #include "art.h"
 #include "collection.h"
 #include "d2d.h"
@@ -21,14 +23,15 @@
 #include "maint.h"
 #include "profile.h"
 #include "queue.h"
+#include "saver.h"
 #include "library.h"
 #include "storage.h"
 #include "sync.h"
 #include "wait.h"
 #include "update.h"
 
-typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED, VIEW_SOURCES, VIEW_SOURCE_DELETE, VIEW_KEYBOARD, VIEW_QUEUE, VIEW_SUMMARY, VIEW_SYSTEM, VIEW_PROFILE, VIEW_SEND, VIEW_PEERS } View;
-typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE, ACT_SEARCH, ACT_TAG, ACT_SORT, ACT_CLEAR_SEARCH, ACT_SHOT_PREVIOUS, ACT_SHOT_NEXT, ACT_FAVORITE, ACT_SHELF_FILTER, ACT_SHELF_SORT, ACT_SHELF_DETAILS, ACT_ENQUEUE, ACT_QUEUE_OPEN, ACT_QUEUE_START, ACT_QUEUE_EMPTY, ACT_UPDATE_ALL, ACT_GIFTS, ACT_GIFT_NEXT, ACT_SYSTEM, ACT_REFRESH, ACT_PROFILE, ACT_RENAME, ACT_SEND, ACT_SEND_PICK, ACT_SEARCH_PEERS, ACT_MANUAL_PEER, ACT_PEER_0, ACT_PEER_1, ACT_PEER_2, ACT_PEER_3 } Action;
+typedef enum { VIEW_LIST, VIEW_DETAIL, VIEW_SETTINGS, VIEW_CONFIRM, VIEW_BUSY, VIEW_ERROR, VIEW_HOME, VIEW_LIBRARY, VIEW_UPDATE, VIEW_GIFT, VIEW_SHEET, VIEW_ERASE, VIEW_BATTERY, VIEW_UTILS, VIEW_SAVES, VIEW_SAVES_CONFIRM, VIEW_REPAIR, VIEW_ROLLBACK, VIEW_STORAGE, VIEW_RECEIVED, VIEW_SOURCES, VIEW_SOURCE_DELETE, VIEW_KEYBOARD, VIEW_QUEUE, VIEW_SUMMARY, VIEW_SYSTEM, VIEW_PROFILE, VIEW_SEND, VIEW_PEERS, VIEW_POWER } View;
+typedef enum { ACT_TAB_ALL, ACT_TAB_INSTALLED, ACT_TAB_UPDATES, ACT_RELOAD, ACT_SETTINGS, ACT_PRIMARY, ACT_DELETE, ACT_BACK, ACT_CONFIRM, ACT_LANGUAGE, ACT_SOUND, ACT_CLEAR, ACT_RETRY, ACT_LIBRARY, ACT_STORE, ACT_TWILIGHT, ACT_PLAY, ACT_CHECK, ACT_INSTALL, ACT_SOUND_HUB, ACT_THEME, ACT_MUSIC, ACT_STYLE, ACT_ACCENT, ACT_REMOVE, ACT_KEEP_SAVE, ACT_ERASE_SAVE, ACT_FORCE, ACT_UTILS, ACT_SAVES, ACT_SAVE_BACKUP, ACT_SAVE_RESTORE, ACT_SAVE_DROP, ACT_SAVE_CONFIRM, ACT_VERIFY, ACT_REPAIR, ACT_ROLLBACK, ACT_ROLLBACK_CONFIRM, ACT_STORAGE, ACT_RECEIVE, ACT_PLAY_RECEIVED, ACT_PAGE_GENERAL, ACT_PAGE_SYSTEM, ACT_SOURCES, ACT_SOURCE_USE, ACT_SOURCE_EDIT, ACT_SOURCE_ADD, ACT_SOURCE_COPY, ACT_SOURCE_OFFICIAL, ACT_SOURCE_DELETE, ACT_SOURCE_ERASE, ACT_SEARCH, ACT_TAG, ACT_SORT, ACT_CLEAR_SEARCH, ACT_SHOT_PREVIOUS, ACT_SHOT_NEXT, ACT_FAVORITE, ACT_SHELF_FILTER, ACT_SHELF_SORT, ACT_SHELF_DETAILS, ACT_ENQUEUE, ACT_QUEUE_OPEN, ACT_QUEUE_START, ACT_QUEUE_EMPTY, ACT_UPDATE_ALL, ACT_GIFTS, ACT_GIFT_NEXT, ACT_SYSTEM, ACT_REFRESH, ACT_PROFILE, ACT_RENAME, ACT_SEND, ACT_SEND_PICK, ACT_SEARCH_PEERS, ACT_MANUAL_PEER, ACT_PEER_0, ACT_PEER_1, ACT_PEER_2, ACT_PEER_3, ACT_POWER, ACT_SHUTDOWN, ACT_RESTART, ACT_MUTE, ACT_PAGE_SCREEN, ACT_SAVER_DELAY, ACT_SAVER_STYLE, ACT_BIRTHDAY } Action;
 
 typedef struct {
     int x, y, width, height;
@@ -93,12 +96,15 @@ static Game *current(void)
 static int librarySelected, libraryScroll;
 static int shelf[MAX_LIBRARY], shelfCount;
 static char searchQuery[32], tagFilter[TAG_SIZE];
-typedef enum { INPUT_SOURCE, INPUT_SEARCH, INPUT_NAME, INPUT_PEER } InputPurpose;
+typedef enum { INPUT_SOURCE, INPUT_SEARCH, INPUT_NAME, INPUT_PEER, INPUT_BIRTHDAY } InputPurpose;
 
 static InputPurpose purpose;
 static bool queueRunning, queueAborted, checkingUpdate, updateAvailable, updateChecked;
 static int homeInstalled, homeUpdates;
 static char homeNewest[64];
+static View powerReturn;
+static bool saverActive, powerPending, storeScene;
+static unsigned lastInput, powerArmed;
 static int queuePosition, queueScroll, giftCursor = -1;
 static SystemInfo systemInfo;
 static View rollbackReturn;
@@ -234,15 +240,34 @@ static void drawBar(void)
     gfxLogo(6, 4, frameCount);
     if (local)
     {
-        snprintf(text, sizeof(text), "%02d:%02d", local->tm_hour % 24, local->tm_min % 60);
-        gfxText(198, 5, text, WHITE, 30);
+        snprintf(text, sizeof(text), "%02d", local->tm_hour % 24);
+        gfxText(198, 5, text, WHITE, 14);
+        if (frameCount / 60 & 1)
+            gfxText(211, 5, ":", WHITE, 4);
+        snprintf(text, sizeof(text), "%02d", local->tm_min % 60);
+        gfxText(216, 5, text, WHITE, 14);
     }
+    gfxRect(54, 8, 3, 5, WHITE);
+    gfxRect(57, 6, 2, 9, WHITE);
+    for (int i = 0; i < 3; i++)
+    {
+        int height = sfxAudible() ? 3 + (abs(sinLerp((frameCount * (700 + i * 260)) & 32767)) * 7 >> 12) : 2;
+        gfxRect(62 + i * 4, 15 - height, 2, height, WHITE);
+    }
+    if (activityActive() && (frameCount & 4))
+        gfxRect(80, 8, 5, 5, AMBER);
     bool alarm = view == VIEW_BATTERY && (frameCount & 16);
     u16 frame = alarm ? CORAL : WHITE;
     gfxRect(232, 6, 18, 9, frame);
     gfxRect(250, 8, 2, 5, frame);
     gfxRect(233, 7, 16, 7, CYAN);
     gfxRect(234, 8, level > 15 ? 14 : level * 14 / 15, 5, battery & PM_BATT_CHARGING ? AMBER : level <= LOW_BATTERY_LEVEL ? CORAL : WHITE);
+    if ((battery & PM_BATT_CHARGING) && (frameCount / 20 & 1))
+    {
+        gfxRect(241, 7, 3, 3, WHITE);
+        gfxRect(238, 10, 6, 1, WHITE);
+        gfxRect(239, 11, 3, 3, WHITE);
+    }
     if (showFps)
     {
         snprintf(text, sizeof(text), "%d fps", shownFps);
@@ -361,6 +386,26 @@ static void drawChips(int x, int y, const char *tags)
     }
 }
 
+static bool festiveToday(void)
+{
+    const Ambient *now = ambientNow();
+    return (now->month == 1 && now->day == 1) || profileBirthdayIs(now->month, now->day);
+}
+
+static void applyTheme(void)
+{
+    const Ambient *now = ambientNow();
+    gfxTheme(settings.themeMode, now->night, settings.accent);
+    gfxScene(now->phase, now->minutes, festiveToday());
+    settings.dark = gfxThemeIsDark();
+}
+
+static StringId themeName(void)
+{
+    static const StringId names[THEME_COUNT] = { STR_LIGHT, STR_DARK, STR_THEME_AUTO, STR_THEME_EMERALD, STR_THEME_SUNSET, STR_THEME_PURPLE };
+    return names[settings.themeMode];
+}
+
 static int slide(void)
 {
     return direction * (animation * animation / 5);
@@ -391,6 +436,14 @@ static void drawTop(void)
             gfxCard(6, 26, 244, 160, CARD);
             gfxBold(12, 44, tr(STR_SUMMARY), INK, 232);
             drawHomeSummary(76);
+        }
+        if (view == VIEW_HOME && festiveToday())
+        {
+            char greeting[64];
+            snprintf(greeting, sizeof(greeting), "%s %s!", tr(profileBirthdayIs(ambientNow()->month, ambientNow()->day) ? STR_HAPPY_BIRTHDAY : STR_HAPPY_YEAR), profileName());
+            int width = gfxTextWidth(greeting) + 16;
+            gfxRound(128 - width / 2, 20, width, 13, AMBER);
+            gfxText(136 - width / 2, 21, greeting, WHITE, width);
         }
         return;
     }
@@ -433,6 +486,9 @@ static void drawTop(void)
             gfxText(128, 171, sourcesGet(sourcesActive())->name, AMBER, 118);
     }
 }
+
+static StringId themeName(void);
+static void applyTheme(void);
 
 static int buttons(Button *out)
 {
@@ -506,9 +562,10 @@ static int buttons(Button *out)
         out[count++] = (Button){ 12, 10, 112, 100, "", GREEN, ACT_LIBRARY };
         out[count++] = (Button){ 132, 10, 112, 100, "", BLUE, ACT_STORE };
         out[count++] = (Button){ 12, 116, 232, 34, "TWiLight Menu++", theme->twilight, ACT_TWILIGHT };
-        out[count++] = (Button){ 12, 156, 72, 28, tr(STR_SFX_OFF + settings.sound), theme->muted, ACT_SOUND_HUB };
-        out[count++] = (Button){ 92, 156, 72, 28, tr(settings.dark ? STR_DARK : STR_LIGHT), theme->muted, ACT_THEME };
-        out[count++] = (Button){ 172, 156, 72, 28, tr(STR_SETTINGS), theme->muted, ACT_SETTINGS };
+        out[count++] = (Button){ 12, 156, 76, 28, tr(STR_SFX_OFF + settings.sound), theme->muted, ACT_SOUND_HUB };
+        out[count++] = (Button){ 92, 156, 68, 28, tr(themeName()), theme->muted, ACT_THEME };
+        out[count++] = (Button){ 164, 156, 54, 28, tr(STR_SETTINGS), theme->muted, ACT_SETTINGS };
+        out[count++] = (Button){ 222, 156, 24, 28, "", CORAL, ACT_POWER };
     }
     else if (view == VIEW_CONFIRM)
     {
@@ -520,17 +577,26 @@ static int buttons(Button *out)
         static char language[32];
         const char *names[LANG_COUNT] = { "Auto", "Español", "English" };
         snprintf(language, sizeof(language), "%s: %s", tr(STR_LANGUAGE), names[settings.language]);
-        out[count++] = (Button){ 12, 3, 112, 20, tr(STR_GENERAL), settingsPage ? GRAY : BLUE, ACT_PAGE_GENERAL };
-        out[count++] = (Button){ 132, 3, 112, 20, tr(STR_SYSTEM_TAB), settingsPage ? BLUE : GRAY, ACT_PAGE_SYSTEM };
-        if (!settingsPage)
+        out[count++] = (Button){ 4, 3, 80, 20, tr(STR_GENERAL), settingsPage == 0 ? BLUE : GRAY, ACT_PAGE_GENERAL };
+        out[count++] = (Button){ 88, 3, 80, 20, tr(STR_SCREEN_TAB), settingsPage == 1 ? BLUE : GRAY, ACT_PAGE_SCREEN };
+        out[count++] = (Button){ 172, 3, 80, 20, tr(STR_SYSTEM_SHORT), settingsPage == 2 ? BLUE : GRAY, ACT_PAGE_SYSTEM };
+        if (settingsPage == 0)
         {
             out[count++] = (Button){ 12, 30, 112, 30, language, BLUE, ACT_LANGUAGE };
-            out[count++] = (Button){ 132, 30, 112, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
-            out[count++] = (Button){ 12, 68, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
-            out[count++] = (Button){ 132, 68, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
-            out[count++] = (Button){ 12, 106, 112, 30, tr(settings.dark ? STR_DARK : STR_LIGHT), theme->muted, ACT_THEME };
-            out[count++] = (Button){ 132, 106, 112, 30, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
-            out[count++] = (Button){ 12, 141, 232, 22, tr(STR_PROFILE), GREEN, ACT_PROFILE };
+            out[count++] = (Button){ 132, 30, 112, 30, tr(STR_SFX_OFF + settings.sound), BLUE, ACT_SOUND };
+            out[count++] = (Button){ 12, 68, 112, 30, tr(STR_MUSIC_OFF + settings.music), BLUE, ACT_MUSIC };
+            out[count++] = (Button){ 132, 68, 112, 30, tr(settings.mute ? STR_UNMUTE : STR_MUTE), settings.mute ? CORAL : BLUE, ACT_MUTE };
+            out[count++] = (Button){ 12, 106, 232, 30, tr(STR_PROFILE), GREEN, ACT_PROFILE };
+        }
+        else if (settingsPage == 1)
+        {
+            static const StringId delays[4] = { STR_SAVER_OFF, STR_SAVER_1, STR_SAVER_2, STR_SAVER_5 };
+            static const StringId styles[SAVER_STYLES] = { STR_STYLE_BLACK, STR_STYLE_STARS, STR_STYLE_ICONS };
+            out[count++] = (Button){ 12, 30, 112, 30, tr(themeName()), theme->muted, ACT_THEME };
+            out[count++] = (Button){ 132, 30, 112, 30, tr(STR_ACCENT), theme->accent, ACT_ACCENT };
+            out[count++] = (Button){ 12, 68, 232, 30, tr(settings.carousel ? STR_VIEW_AS_CAROUSEL : STR_VIEW_AS_LIST), BLUE, ACT_STYLE };
+            out[count++] = (Button){ 12, 106, 112, 30, tr(delays[settings.saverDelay]), BLUE, ACT_SAVER_DELAY };
+            out[count++] = (Button){ 132, 106, 112, 30, tr(styles[settings.saverStyle]), BLUE, ACT_SAVER_STYLE };
         }
         else
         {
@@ -541,6 +607,13 @@ static int buttons(Button *out)
             out[count++] = (Button){ 12, 106, 232, 30, tr(STR_CHECK_UPDATE), GREEN, ACT_CHECK };
         }
         out[count++] = (Button){ 12, 167, 232, 24, tr(STR_BACK), GRAY, ACT_BACK };
+    }
+    else if (view == VIEW_POWER)
+    {
+        out[count++] = (Button){ 12, 28, 232, 34, tr(STR_SHUTDOWN), CORAL, ACT_SHUTDOWN };
+        out[count++] = (Button){ 12, 68, 232, 34, tr(STR_RESTART), AMBER, ACT_RESTART };
+        out[count++] = (Button){ 12, 108, 232, 34, tr(settings.mute ? STR_UNMUTE : STR_MUTE), BLUE, ACT_MUTE };
+        out[count++] = (Button){ 12, 148, 232, 34, tr(STR_CANCEL), GRAY, ACT_BACK };
     }
     else if (view == VIEW_SOURCES)
     {
@@ -593,8 +666,9 @@ static int buttons(Button *out)
     }
     else if (view == VIEW_PROFILE)
     {
-        out[count++] = (Button){ 12, 167, 112, 24, tr(STR_RENAME), BLUE, ACT_RENAME };
-        out[count++] = (Button){ 132, 167, 112, 24, tr(STR_BACK), GRAY, ACT_BACK };
+        out[count++] = (Button){ 4, 167, 80, 24, tr(STR_RENAME_SHORT), BLUE, ACT_RENAME };
+        out[count++] = (Button){ 88, 167, 80, 24, tr(STR_BIRTHDAY), BLUE, ACT_BIRTHDAY };
+        out[count++] = (Button){ 172, 167, 80, 24, tr(STR_BACK), GRAY, ACT_BACK };
     }
     else if (view == VIEW_SEND)
     {
@@ -761,6 +835,13 @@ static void drawIcon(const Button *button)
     }
     else if (button->action == ACT_FAVORITE)
         drawStar(x + 9, y + 5, WHITE);
+    else if (button->action == ACT_POWER)
+    {
+        gfxRect(x + 11, y + 6, 2, 8, WHITE);
+        gfxRect(x + 6, y + 10, 2, 9, WHITE);
+        gfxRect(x + 16, y + 10, 2, 9, WHITE);
+        gfxRect(x + 8, y + 19, 8, 2, WHITE);
+    }
     else if (button->action == ACT_SETTINGS && view == VIEW_LIST)
         for (int i = 0; i < 3; i++)
             gfxRect(x + 5, y + 4 + i * 5, 12, 2, WHITE);
@@ -805,6 +886,19 @@ static void scaled(int x, int y, int size, const u16 *pixels)
         picture(x, y, size, size, NULL);
 }
 
+static void shimmer(int x, int y, int size)
+{
+    int step = frameCount % 180;
+    if (step >= 32)
+        return;
+    for (int row = 0; row < size; row++)
+    {
+        int column = step * size / 16 - row;
+        if (column >= 0 && column < size - 1)
+            gfxRect(x + column, y + row, 2, 1, WHITE);
+    }
+}
+
 static void drawCarousel(void)
 {
     carouselPixels = glide(carouselPixels, librarySelected * 72);
@@ -820,7 +914,10 @@ static void drawCarousel(void)
         if (index == librarySelected)
             gfxRound(left - 8, top - 8, size + 16, size + 16, pulse());
         gfxCard(left - 6, top - 6, size + 12, size + 12, CARD);
-        scaled(left, top, size, artIcon(game ? game->id : NULL, entryAt(index)->file));
+        int bob = index == librarySelected ? sinLerp(frameCount * 384 & 32767) >> 11 : 0;
+        scaled(left, top + bob, size, artIcon(game ? game->id : NULL, entryAt(index)->file));
+        if (index == librarySelected)
+            shimmer(left, top + bob, size);
         gfxRect(left - 3, top - 4, size + 6, 2, theme->selected);
     }
     gfxBold(4, 48, "<", theme->accent, 12);
@@ -1086,9 +1183,11 @@ static void drawBottom(void)
     {
         char builds[48];
         snprintf(builds, sizeof(builds), "Build %d / web %d", APP_BUILD, update.build);
-        if (settingsPage)
+        if (settingsPage == 2)
             gfxText(128 - gfxTextWidth(builds) / 2, 148, builds, GRAY, 200);
     }
+    else if (view == VIEW_POWER)
+        gfxBold(12, 10, tr(STR_POWER), INK, 232);
     else if (view == VIEW_QUEUE)
         drawQueue();
     else if (view == VIEW_SUMMARY)
@@ -1123,7 +1222,10 @@ static void drawBottom(void)
             if (index == librarySelected)
                 gfxRound(4, y - 2, 246, 31, pulse());
             gfxCard(6, y, 242, 27, index == librarySelected ? theme->selected : CARD);
-            picture(10, y - 2, 32, 32, artIcon(game ? game->id : NULL, entryAt(index)->file));
+            int bob = index == librarySelected ? sinLerp(frameCount * 384 & 32767) >> 11 : 0;
+            picture(10, y - 2 + bob, 32, 32, artIcon(game ? game->id : NULL, entryAt(index)->file));
+            if (index == librarySelected)
+                shimmer(10, y - 2 + bob, 32);
             gfxBold(48, y + 4, entryAt(index)->title, INK, 186);
             if (game)
             {
@@ -1285,7 +1387,7 @@ static void changeView(View next)
         [VIEW_UPDATE] = 2, [VIEW_GIFT] = 3, [VIEW_CONFIRM] = 3, [VIEW_UTILS] = 3, [VIEW_SOURCES] = 3, [VIEW_SAVES] = 3, [VIEW_ERASE] = 3,
         [VIEW_REPAIR] = 3, [VIEW_BATTERY] = 4, [VIEW_BUSY] = 4, [VIEW_ERROR] = 4, [VIEW_SAVES_CONFIRM] = 4, [VIEW_ROLLBACK] = 4,
         [VIEW_STORAGE] = 4, [VIEW_RECEIVED] = 4, [VIEW_SOURCE_DELETE] = 4, [VIEW_KEYBOARD] = 4,
-        [VIEW_QUEUE] = 2, [VIEW_SUMMARY] = 4, [VIEW_SYSTEM] = 3, [VIEW_PROFILE] = 3, [VIEW_SEND] = 3, [VIEW_PEERS] = 4 };
+        [VIEW_QUEUE] = 2, [VIEW_SUMMARY] = 4, [VIEW_SYSTEM] = 3, [VIEW_PROFILE] = 3, [VIEW_SEND] = 3, [VIEW_PEERS] = 4, [VIEW_POWER] = 4 };
     direction = depth[next] < depth[view] ? -1 : 1;
     if (next == VIEW_DETAIL && view == VIEW_LIST && current())
     {
@@ -1312,6 +1414,16 @@ static bool tick(void)
             cancelRequested = true;
         if (queueRunning && (keys & KEY_SELECT))
             cancelRequested = queueAborted = true;
+        else if (keys & KEY_SELECT)
+        {
+            if (powerArmed && frameCount - powerArmed < 180)
+                cancelRequested = powerPending = true;
+            else
+            {
+                powerArmed = frameCount;
+                notify(STR_POWER_AGAIN);
+            }
+        }
         if (keys & KEY_TOUCH)
         {
             touchPosition point;
@@ -1449,12 +1561,23 @@ static void restoreServices(void)
     sfxMusic(settings.music);
 }
 
+static void launchTransition(void)
+{
+    sfxMusic(0);
+    sfxPlay(SFX_CONFIRM, settings.sound);
+    setBrightness(3, 0);
+    irisClose();
+    for (int i = 0; i < 8; i++)
+        swiWaitForVBlank();
+}
+
 static void play(const char *file)
 {
     char path[160];
     snprintf(path, sizeof(path), ROMS_DIR "/%s", file);
     collectionTouchRecent(file);
     profileBeginSession(file);
+    launchTransition();
     libraryLaunch(path);
     profileCancelSession();
     restoreServices();
@@ -1463,6 +1586,7 @@ static void play(const char *file)
 
 static void launchTwilight(void)
 {
+    launchTransition();
     libraryLaunch(TWILIGHT_PATH);
     restoreServices();
     notify(STR_LAUNCH_FAILED);
@@ -1886,6 +2010,14 @@ static void finishInput(bool accepted)
             notify(STR_WRITE_ERROR);
         changeView(VIEW_PROFILE);
     }
+    else if (purpose == INPUT_BIRTHDAY)
+    {
+        bool saved = !accepted || profileSetBirthday(keyboardText());
+        applyTheme();
+        changeView(VIEW_PROFILE);
+        if (!saved)
+            notify(STR_BAD_DATE);
+    }
     else if (purpose == INPUT_PEER)
     {
         unsigned part[4];
@@ -1905,6 +2037,48 @@ static void finishInput(bool accepted)
         acceptKeyboard();
     else
         showSources();
+}
+
+static void openPower(void)
+{
+    if (view != VIEW_POWER)
+        powerReturn = view;
+    changeView(VIEW_POWER);
+}
+
+static void leaveServices(void)
+{
+    profileFlush();
+    storageSaveSettings();
+    sfxShutdown();
+    netShutdown();
+}
+
+static void toggleMute(void)
+{
+    settings.mute = !settings.mute;
+    sfxMute(settings.mute);
+    sfxMusic(settings.music);
+    if (!sdReady || !storageSaveSettings())
+        notify(STR_WRITE_ERROR);
+}
+
+static void restartShop(void)
+{
+    const char *target = selfPath && !strncmp(selfPath, "sd:/", 4) ? selfPath : BOOT_PATH;
+    profileFlush();
+    launchTransition();
+    libraryLaunch(target);
+    restoreServices();
+    notify(STR_LAUNCH_FAILED);
+}
+
+static void showSettingsPage(int page)
+{
+    direction = page > settingsPage ? 1 : -1;
+    settingsPage = page;
+    animation = 12;
+    focus = page;
 }
 
 static void run(Action action)
@@ -1927,11 +2101,41 @@ static void run(Action action)
             setTab(action - ACT_TAB_ALL);
             break;
         case ACT_PAGE_GENERAL:
+            showSettingsPage(0);
+            break;
+        case ACT_PAGE_SCREEN:
+            showSettingsPage(1);
+            break;
         case ACT_PAGE_SYSTEM:
-            direction = action == ACT_PAGE_SYSTEM ? 1 : -1;
-            settingsPage = action == ACT_PAGE_SYSTEM;
-            animation = 12;
-            focus = settingsPage;
+            showSettingsPage(2);
+            break;
+        case ACT_POWER:
+            openPower();
+            break;
+        case ACT_SHUTDOWN:
+            leaveServices();
+            systemShutDown();
+            for (int i = 0; i < 180; i++)
+                swiWaitForVBlank();
+            restoreServices();
+            break;
+        case ACT_RESTART:
+            restartShop();
+            break;
+        case ACT_MUTE:
+            toggleMute();
+            break;
+        case ACT_SAVER_DELAY:
+        case ACT_SAVER_STYLE:
+            if (action == ACT_SAVER_DELAY)
+                settings.saverDelay = (settings.saverDelay + 1) % 4;
+            else
+                settings.saverStyle = (settings.saverStyle + 1) % SAVER_STYLES;
+            if (!sdReady || !storageSaveSettings())
+                notify(STR_WRITE_ERROR);
+            break;
+        case ACT_BIRTHDAY:
+            openKeyboard(INPUT_BIRTHDAY, STR_BIRTHDAY_TITLE, profileBirthday(), KEYBOARD_URL, 5);
             break;
         case ACT_SOURCES:
             sourceSelected = sourcesActive();
@@ -2184,7 +2388,7 @@ static void run(Action action)
             break;
         case ACT_ACCENT:
             settings.accent = (settings.accent + 1) % 5;
-            gfxTheme(settings.dark, settings.accent);
+            applyTheme();
             sfxNote(settings.accent, settings.sound);
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
@@ -2208,13 +2412,13 @@ static void run(Action action)
         case ACT_SOUND_HUB:
         case ACT_THEME:
             if (action == ACT_THEME)
-                settings.dark = !settings.dark;
+                settings.themeMode = (settings.themeMode + 1) % THEME_COUNT;
             else
                 {
                 settings.sound = (settings.sound + 1) % 4;
                 sfxPlay(SFX_DONE, settings.sound);
             }
-            gfxTheme(settings.dark, settings.accent);
+            applyTheme();
             if (!sdReady || !storageSaveSettings())
                 notify(STR_WRITE_ERROR);
             break;
@@ -2242,6 +2446,8 @@ static void run(Action action)
                 changeView(VIEW_SETTINGS);
             else if (view == VIEW_SEND)
                 openUtilities();
+            else if (view == VIEW_POWER)
+                changeView(powerReturn);
             else if (view == VIEW_PEERS)
                 changeView(VIEW_SEND);
             else if (view == VIEW_QUEUE)
@@ -2394,10 +2600,12 @@ int main(int argc, char **argv)
         profileLoad();
         profileFinishSession();
     }
-    gfxTheme(settings.dark, settings.accent);
+    ambientUpdate(true);
+    applyTheme();
     pmSetSleepAllowed(false);
     i18nSetLanguage(settings.language);
     irqSet(IRQ_VBLANK, vblank);
+    sfxMute(settings.mute);
     sfxInit();
     if (sdReady)
     {
@@ -2405,12 +2613,18 @@ int main(int argc, char **argv)
         rescan();
     }
     keysSetRepeat(20, 5);
-    sfxPlay(SFX_CONFIRM, settings.sound);
-    for (int step = 0; step < 36; step++)
+    sfxPlay(SFX_DONE, settings.sound);
+    char welcome[48];
+    snprintf(welcome, sizeof(welcome), "%s, %s", tr(STR_HELLO), profileName());
+    for (int step = 0; step < 60; step++)
     {
         scanKeys();
         if (keysDown())
+        {
+            swallowInput = true;
             break;
+        }
+        setBrightness(3, step > 48 ? -(step - 48) : 0);
         int drop = step < 12 ? (12 - step) * (12 - step) / 2 : step < 18 ? -(3 - abs(step - 15)) * 2 : 0;
         for (int screen = 0; screen < 2; screen++)
         {
@@ -2420,10 +2634,16 @@ int main(int argc, char **argv)
         gfxTarget(SCREEN_TOP);
         gfxButton(88, 74 - drop, 80, 40, BLUE, false);
         gfxBold(110, 89 - drop, "GNShop", WHITE, 60);
+        gfxText(128 - gfxTextWidth(welcome) / 2, 132, welcome, INK, 200);
         gfxPresent(3);
     }
+    setBrightness(3, 0);
+    sfxScene(ambientNow()->night ? TRACK_NIGHT : TRACK_DAY);
     sfxMusic(settings.music);
     changeView(VIEW_HOME);
+    lastInput = frameCount;
+    if (festiveToday())
+        confettiStart();
     if (APP_BUILD > settings.celebrated)
     {
         settings.celebrated = APP_BUILD;
@@ -2435,7 +2655,20 @@ int main(int argc, char **argv)
 
     while (pmMainLoop())
     {
-        render();
+        if (ambientUpdate(false))
+            applyTheme();
+        if (view == VIEW_LIST || view == VIEW_DETAIL)
+            storeScene = true;
+        else if (view == VIEW_HOME || view == VIEW_LIBRARY)
+            storeScene = false;
+        sfxScene(storeScene ? TRACK_STORE : ambientNow()->night ? TRACK_NIGHT : TRACK_DAY);
+        if (!saverActive)
+            render();
+        if (powerPending)
+        {
+            powerPending = false;
+            openPower();
+        }
         if (messageFrames > 0)
             messageFrames--;
         Achievement earned;
@@ -2465,6 +2698,41 @@ int main(int argc, char **argv)
             powerOn(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);
             sfxPlay(SFX_CONFIRM, settings.sound);
             sfxMusic(settings.music);
+            ambientUpdate(true);
+            applyTheme();
+            saverActive = false;
+            swallowInput = true;
+            lastInput = frameCount;
+            continue;
+        }
+
+        if (saverActive)
+        {
+            if (down || keysHeld())
+            {
+                saverActive = false;
+                powerOn(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);
+                swallowInput = true;
+                lastInput = frameCount;
+            }
+            else
+            {
+                artFrame();
+                sfxUpdate();
+                saverDraw(settings.saverStyle);
+            }
+            continue;
+        }
+
+        static const unsigned idle[4] = { 0, 60 * 60, 120 * 60, 300 * 60 };
+        if (down || keysHeld())
+            lastInput = frameCount;
+        else if (settings.saverDelay && view != VIEW_KEYBOARD && view != VIEW_GIFT && frameCount - lastInput > idle[settings.saverDelay])
+        {
+            saverActive = true;
+            setBrightness(3, 0);
+            if (settings.saverStyle == SAVER_BLACK)
+                powerOff(PM_BACKLIGHT_BOTTOM);
             continue;
         }
 
@@ -2488,6 +2756,15 @@ int main(int argc, char **argv)
             }
             else if (down & (KEY_TOUCH | KEY_B))
                 sfxPlay(SFX_MOVE, settings.sound);
+            continue;
+        }
+
+        if (down & KEY_SELECT)
+        {
+            if (view == VIEW_POWER)
+                run(ACT_BACK);
+            else if (view != VIEW_BUSY)
+                openPower();
             continue;
         }
 
@@ -2622,8 +2899,6 @@ int main(int argc, char **argv)
                 setTab(tab - 1);
             if (down & KEY_R)
                 setTab(tab + 1);
-            if (down & KEY_SELECT)
-                changeView(VIEW_SETTINGS);
             if ((down & KEY_A) && current())
                 changeView(VIEW_DETAIL);
         }
@@ -2652,7 +2927,8 @@ int main(int argc, char **argv)
             }
             if (view == VIEW_SETTINGS && (down & (KEY_L | KEY_R)))
             {
-                run(settingsPage ? ACT_PAGE_GENERAL : ACT_PAGE_SYSTEM);
+                int page = (settingsPage + (down & KEY_R ? 1 : 2)) % 3;
+                run(page == 0 ? ACT_PAGE_GENERAL : page == 1 ? ACT_PAGE_SCREEN : ACT_PAGE_SYSTEM);
                 continue;
             }
             if (down & (KEY_UP | KEY_LEFT))

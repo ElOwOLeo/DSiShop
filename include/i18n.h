@@ -149,6 +149,32 @@
     X(INSTALLED_COUNT, "Instalados", "Installed") \
     X(PENDING_UPDATES, "Updates", "Updates") \
     X(NEWEST, "Nuevo:", "New:") \
+    X(SCREEN_TAB, "Pantalla", "Screen") \
+    X(SYSTEM_SHORT, "Sistema", "System") \
+    X(MUTE, "Silenciar", "Mute") \
+    X(UNMUTE, "Activar sonido", "Unmute") \
+    X(SAVER_OFF, "Reposo: no", "Saver: off") \
+    X(SAVER_1, "Reposo: 1 min", "Saver: 1 min") \
+    X(SAVER_2, "Reposo: 2 min", "Saver: 2 min") \
+    X(SAVER_5, "Reposo: 5 min", "Saver: 5 min") \
+    X(STYLE_BLACK, "Negro", "Black") \
+    X(STYLE_STARS, "Estrellas", "Stars") \
+    X(STYLE_ICONS, "Iconos", "Icons") \
+    X(THEME_AUTO, "Auto", "Auto") \
+    X(THEME_EMERALD, "Esmeralda", "Emerald") \
+    X(THEME_SUNSET, "Atardecer", "Sunset") \
+    X(THEME_PURPLE, "Púrpura", "Purple") \
+    X(POWER, "Energía", "Power") \
+    X(SHUTDOWN, "Apagar consola", "Power off") \
+    X(RESTART, "Reiniciar GNShop", "Restart GNShop") \
+    X(POWER_AGAIN, "SELECT otra vez: cancelar y energía", "SELECT again: cancel and power") \
+    X(RENAME_SHORT, "Nombre", "Name") \
+    X(BIRTHDAY, "Cumple", "Birthday") \
+    X(BIRTHDAY_TITLE, "Cumpleaños DD/MM (vacío: no)", "Birthday DD/MM (empty: off)") \
+    X(BAD_DATE, "Fecha no válida", "Invalid date") \
+    X(HAPPY_BIRTHDAY, "¡Feliz cumpleaños,", "Happy birthday,") \
+    X(HAPPY_YEAR, "¡Feliz año,", "Happy New Year,") \
+    X(HELLO, "Hola", "Hello") \
     X(VIEW_AS_LIST, "Vista: lista", "View: list") X(VIEW_AS_CAROUSEL, "Vista: carrusel", "View: carousel") \
     X(UPDATED, "¡Actualizado a Build", "Updated to Build") \
     X(ACCENT, "Color de acento", "Accent color") X(DETAILS, "Detalles", "Details") \

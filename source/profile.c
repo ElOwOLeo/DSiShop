@@ -7,6 +7,7 @@
 #include "config.h"
 #include "maint.h"
 #include "profile.h"
+#include "activity.h"
 
 #define PROFILE_PATH STORE_DIR "/profile.txt"
 #define SESSION_PATH STORE_DIR "/session.txt"
@@ -24,6 +25,7 @@ static int historyCount, stars;
 static char name[PROFILE_NAME_SIZE] = "leo";
 static unsigned unlocked, toasts;
 static bool dirty;
+static unsigned birthMonth, birthDay;
 
 static History *entryFor(const char *file)
 {
@@ -45,6 +47,8 @@ void profileLoad(void)
         line[strcspn(line, "\r\n")] = '\0';
         if (!strncmp(line, "name=", 5) && line[5])
             snprintf(name, sizeof(name), "%.15s", line + 5);
+        else if (!strncmp(line, "birthday=", 9))
+            sscanf(line + 9, "%u/%u", &birthDay, &birthMonth);
         else if (!strncmp(line, "stars=", 6))
             stars = atoi(line + 6);
         else if (!strncmp(line, "unlocked=", 9))
@@ -69,10 +73,11 @@ void profileLoad(void)
 
 static bool save(void)
 {
+    activityPulse();
     FILE *file = fopen(PROFILE_PATH ".tmp", "w");
     if (!file)
         return false;
-    bool ok = fprintf(file, "name=%s\nstars=%d\nunlocked=%u\n", name, stars, unlocked) > 0;
+    bool ok = fprintf(file, "name=%s\nstars=%d\nunlocked=%u\nbirthday=%u/%u\n", name, stars, unlocked, birthDay, birthMonth) > 0;
     for (int i = 0; i < historyCount; i++)
         ok = fprintf(file, "play=%lu|%lu|%s\n", (unsigned long)history[i].opens, (unsigned long)history[i].seconds, history[i].file) > 0 && ok;
     ok = fclose(file) == 0 && ok;
@@ -98,6 +103,31 @@ bool profileRename(const char *next)
         return false;
     snprintf(name, sizeof(name), "%.15s", next);
     return save();
+}
+
+const char *profileBirthday(void)
+{
+    static char text[24];
+    text[0] = '\0';
+    if (birthDay && birthMonth)
+        snprintf(text, sizeof(text), "%u/%u", birthDay, birthMonth);
+    return text;
+}
+
+bool profileSetBirthday(const char *text)
+{
+    unsigned day = 0, month = 0;
+    char extra;
+    if (text[0] && (sscanf(text, "%u/%u%c", &day, &month, &extra) != 2 || !day || day > 31 || !month || month > 12))
+        return false;
+    birthDay = day;
+    birthMonth = month;
+    return save();
+}
+
+bool profileBirthdayIs(int month, int day)
+{
+    return birthMonth == (unsigned)month && birthDay == (unsigned)day;
 }
 
 void profileBeginSession(const char *file)

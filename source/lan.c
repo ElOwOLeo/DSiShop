@@ -12,6 +12,7 @@
 
 #include "config.h"
 #include "lan.h"
+#include "activity.h"
 #include "maint.h"
 #include "profile.h"
 #include "storage.h"
@@ -116,6 +117,7 @@ static void destination(LanFile *file)
 
 static NetError receiveBody(int client, LanFile *file, const char *part, uint32_t size, const uint8_t *expected, NetTick tick)
 {
+    activityPulse();
     FILE *output = fopen(part, "wb");
     if (!output)
     {

@@ -9,6 +9,7 @@
 
 #include <fat.h>
 
+#include "activity.h"
 #include "sources.h"
 #include "storage.h"
 #include "vendor/cJSON.h"
@@ -25,6 +26,7 @@ static const char *const languageNames[LANG_COUNT] = { "auto", "es", "en" };
 
 static cJSON *readJson(const char *path)
 {
+    activityPulse();
     FILE *file = fopen(path, "rb");
     if (!file)
         return NULL;
@@ -48,6 +50,7 @@ static cJSON *readJson(const char *path)
 
 static bool writeJson(const char *path, const cJSON *json)
 {
+    activityPulse();
     char temporary[128];
     snprintf(temporary, sizeof(temporary), "%s.tmp", path);
     char *text = cJSON_PrintUnformatted(json);
@@ -187,6 +190,10 @@ void storageLoadSettings(void)
     settings.celebrated = numberOf(json, "celebrated");
     settings.accent = (unsigned)numberOf(json, "accent") % 5;
     settings.dark = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "dark"));
+    settings.themeMode = cJSON_GetObjectItemCaseSensitive(json, "theme") ? (unsigned)numberOf(json, "theme") % 6 : settings.dark;
+    settings.mute = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "mute"));
+    settings.saverDelay = (unsigned)numberOf(json, "saver_delay") % 4;
+    settings.saverStyle = (unsigned)numberOf(json, "saver_style") % 3;
     settings.storeSort = (unsigned)numberOf(json, "store_sort") % 4;
     settings.shelfFilter = (unsigned)numberOf(json, "shelf_filter") % 4;
     settings.shelfSort = (unsigned)numberOf(json, "shelf_sort") % 3;
@@ -203,6 +210,10 @@ bool storageSaveSettings(void)
     cJSON_AddNumberToObject(json, "accent", settings.accent);
     cJSON_AddNumberToObject(json, "celebrated", settings.celebrated);
     cJSON_AddBoolToObject(json, "dark", settings.dark);
+    cJSON_AddNumberToObject(json, "theme", settings.themeMode);
+    cJSON_AddBoolToObject(json, "mute", settings.mute);
+    cJSON_AddNumberToObject(json, "saver_delay", settings.saverDelay);
+    cJSON_AddNumberToObject(json, "saver_style", settings.saverStyle);
     cJSON_AddNumberToObject(json, "store_sort", settings.storeSort);
     cJSON_AddNumberToObject(json, "shelf_filter", settings.shelfFilter);
     cJSON_AddNumberToObject(json, "shelf_sort", settings.shelfSort);
@@ -250,6 +261,7 @@ void storageClearCache(void)
 
 bool storageLoadImage(const char *kind, const char *id, uint16_t *pixels, int count)
 {
+    activityPulse();
     char path[192], name[96];
     snprintf(name, sizeof(name), "%s/%s.bin", kind, id);
     sourcesCachePath(path, sizeof(path), name);

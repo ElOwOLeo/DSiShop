@@ -48,6 +48,10 @@ typedef struct {
     int storeSort;
     int shelfFilter;
     int shelfSort;
+    int themeMode;
+    bool mute;
+    int saverDelay;
+    int saverStyle;
 } Settings;
 
 typedef struct {
