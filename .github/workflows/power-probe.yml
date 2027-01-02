@@ -1,0 +1,34 @@
+name: power-probe
+on:
+  push:
+    paths:
+      - ".github/workflows/power-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          docker run --rm -i devkitpro/devkitarm:latest bash -s <<'SCRIPT'
+          cd /opt/devkitpro
+          bin=/opt/devkitpro/devkitARM/bin
+          echo "== versions"
+          dkp-pacman -Q | grep -Ei "calico|libnds|devkitarm|dswifi"
+          echo "== calico pm.h"
+          cat calico/include/calico/nds/pm.h
+          echo "== libnds system.h (power, backlight, sleep, shutdown)"
+          grep -nE -A6 "ShutDown|Sleep|Backlight|BACKLIGHT|powerOn|powerOff|PM_|lid" libnds/include/nds/system.h
+          echo "== lid and keys"
+          grep -rnE "KEY_LID|KEY_HINGE|KEY_X\b|Hinge|hinge|[Ll]id[A-Z_ ]" calico/include/calico/nds libnds/include/nds/input.h
+          echo "== power declarations"
+          grep -rnE "(systemShutDown|systemReboot|powerOn|powerOff|setBackdropColor|pmic|mcu)[A-Za-z0-9_]*\s*\(" calico/include libnds/include
+          echo "== library symbols"
+          for lib in $(find calico/lib libnds/lib -name "libcalico_ds9.a" -o -name "libnds9.a"); do
+            echo "-- $lib"
+            $bin/arm-none-eabi-nm -A --defined-only "$lib" | grep -iE "shutdown|pm[A-Z]|power|backlight|sleep|hinge|keys|mcu"
+            echo "-- disassembly"
+            $bin/arm-none-eabi-objdump -dr --no-show-raw-insn "$lib" | awk "/^[0-9a-f]+ <(systemShutDown|pmMainLoop|pmPowerOn|pmPowerOff|scanKeys|keysHeld)>:/{on=1} /^\$/{on=0} on"
+          done
+          SCRIPT
